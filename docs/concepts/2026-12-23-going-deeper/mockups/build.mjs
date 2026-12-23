@@ -28,12 +28,12 @@ const table = (head, rows, cls = '') => `<div class="scroll"><table class="${cls
 const ERAS = [['First Landing', 17], ['Early Construction', 25], ['Robotic Fabrication', 21], ['Chip Fabrication', 26], ['Lunar Compute', 24], ['Human Habitation', 23], ['Swarm Industry', 21], ['Dyson Swarm', 11]];
 const DIAGRAMS = {
   eras: () => {
-    const add = [[], [], ['Shaft sinking'], ['Floor 1', 'Lining'], ['Data vault', 'Bulkheads'], ['Deep habitat', 'Farm vault'], ['Floor 2', 'Deep drill'], ['Floor 3']];
+    const add = [[], [], ['Shaft digging'], ['Floor 1', 'Lining'], ['Data vault', 'Bulkheads'], ['Deep habitat', 'Farm vault'], ['Floor 2', 'Deep drill'], ['Floor 3']];
     return `<div class="eras">${ERAS.map(([n, c], i) => `<div class="era"><b>${i + 1}</b><span>${n}</span><em>${c} techs today</em>${add[i].map((a) => `<i>+ ${a}</i>`).join('')}${i === 2 || i === 5 ? '<i class="pick">⌂ crew vaults<br>◉ machine halls</i>' : ''}</div>`).join('')}</div>`;
   },
   gauge: () => `<svg viewBox="0 0 640 250" role="img" aria-label="A depth gauge beside the eras">
     <rect x="70" y="18" width="46" height="214" fill="#24262d" stroke="#666e7c"/><rect x="70" y="18" width="46" height="96" fill="#c89a5a"/>
-    ${[[18, '0 m', 'surface pit', 1], [70, '20 m', 'floor 1 · Rock Drills + 200 m of tunnel', 1], [135, '45 m', 'floor 2 · Deep Drill + 600 m of tunnel', 0], [200, '80 m', 'floor 3 · Core Sounding + one deep find', 0]].map(([y, d, t, on]) => `<line x1="60" x2="140" y1="${y}" y2="${y}" stroke="#e9edf2"/><text x="54" y="${y + 5}" text-anchor="end">${d}</text><text x="150" y="${y + 5}" class="${on ? '' : 'dim'}">${t}</text>`).join('')}
+    ${[[18, '0 m', 'surface pit', 1], [70, '20 m', 'floor 1 · Rock Drills + a shaft head on a pit floor', 1], [135, '45 m', 'floor 2 · Deep Drill + 600 m of tunnel', 0], [200, '80 m', 'floor 3 · Core Sounding + one deep find', 0]].map(([y, d, t, on]) => `<line x1="60" x2="140" y1="${y}" y2="${y}" stroke="#e9edf2"/><text x="54" y="${y + 5}" text-anchor="end">${d}</text><text x="150" y="${y + 5}" class="${on ? '' : 'dim'}">${t}</text>`).join('')}
     <text x="150" y="112" style="fill:#f0c33c">◀ you are here: 33 m</text></svg>`,
   finds: () => `<div class="cards">${[['Ilmenite seam', 'Seam Mining', '#d9772b'], ['Natural void', 'Cavern Sealing', '#8fa8ff'], ['Old buried soil', 'Gas Baking', '#d8c27a'], ['Impact metal', 'Metal Recovery', '#b9c2cc']].map(([a, b, c]) => `<div class="card" style="border-top-color:${c}"><em>You found</em><b>${a}</b><em>it opens</em><strong>${b}</strong></div>`).join('')}</div>`,
   act2: () => `<svg viewBox="0 0 640 110" role="img" aria-label="Eight eras, First Light, then a second act underground">
@@ -42,7 +42,7 @@ const DIAGRAMS = {
     <path d="M410 47 H440" stroke="#e9edf2" marker-end="url(#a)"/><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#e9edf2"/></marker></defs>
     <rect x="446" y="22" width="184" height="50" fill="#31283c" stroke="#b39ddb"/><text x="538" y="44" text-anchor="middle">Act 2: The Deep</text><text x="538" y="62" text-anchor="middle" class="dim">city · mass driver · goals</text></svg>`,
   race: () => `<div class="race"><h4>RACE <small>Moon day 14</small></h4>
-    ${[['You', 'Era 5', 33, '#f2f2ee', '1 floor · 1 first'], ['Foundry', 'Era 6', 45, '#e0b43a', '2 floors · 2 firsts'], ['Commons', 'Era 4', 20, '#7cc242', '1 floor · 0 firsts']].map(([n, e, d, c, t]) => `<div class="row"><b style="color:${c}">${n}</b><span>${e}</span><span class="bar"><i style="width:${d / 80 * 100}%;background:${c}"></i></span><span>${d} m</span><em>${t}</em></div>`).join('')}
+    ${[['You', 'Era 5', 33, '#f2f2ee', '1 floor · 1 first'], ['Foundry', 'Era 7', 45, '#e0b43a', '2 floors · 2 firsts'], ['Commons', 'Era 4', 20, '#7cc242', '1 floor · 0 firsts']].map(([n, e, d, c, t]) => `<div class="row"><b style="color:${c}">${n}</b><span>${e}</span><span class="bar"><i style="width:${d / 80 * 100}%;background:${c}"></i></span><span>${d} m</span><em>${t}</em></div>`).join('')}
     <p>FIRST: the Foundry reached 45 m. +100 data to them.</p></div>`,
   moon: () => {
     const disc = (cx, lon0, label) => `<circle cx="${cx}" cy="118" r="100" fill="#3a3d45" stroke="#7a828f"/><text x="${cx}" y="238" text-anchor="middle" class="dim">${label}</text>`;
@@ -81,7 +81,7 @@ const area = (a) => `<section id="${a.id}"><h2><span>${a.n}</span> ${esc(a.title
   <p class="intro">${esc(a.intro)}</p>
   <p class="pickline"><b>My pick:</b> ${esc(a.pick)}</p>
   ${a.lead ? fig(a.lead, 'main') : ''}
-  ${a.wait ? table(a.wait.head, a.wait.rows, 'wait') + `<p class="note">${esc(a.wait.note)}</p>` : ''}
+  ${a.wait ? table(a.wait.head, a.wait.rows, 'wait') + `<ul class="note">${a.wait.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
   ${a.compare ? table(a.compare.head, a.compare.rows, 'compare') : ''}
   ${a.options.map(option).join('\n')}
 </section>`;
@@ -97,13 +97,13 @@ nav .wrap{display:flex;gap:18px;flex-wrap:wrap;padding-top:8px;padding-bottom:8p
 nav a{color:var(--dim);text-decoration:none}nav a:hover{color:var(--ink)}
 h1{font-size:28px;margin:14px 0 2px;letter-spacing:.01em}
 .status{color:var(--dim);margin:0 0 12px;font-size:14px}
-.top{display:grid;grid-template-columns:1fr 1.12fr;gap:22px;align-items:start}
+.top{display:grid;grid-template-columns:1fr 1.3fr;gap:22px;align-items:start}
 .box{background:var(--panel);border:1px solid var(--line);padding:12px 16px}
 .box h2{font-size:15px;margin:0 0 6px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);border:0;padding:0}
 .rec-list{margin:0;padding:0;list-style:none;font-size:14.5px;line-height:1.42}
 .rec-list li{margin:0 0 6px;display:grid;grid-template-columns:100px 1fr;gap:8px}.rec-list b{color:var(--blue)}
-ol.choices{margin:0;padding-left:20px;font-size:14px;line-height:1.38}
-ol.choices li{margin:0 0 7px}ol.choices .o{color:var(--dim)}ol.choices .p{display:block;color:var(--blue)}
+ol.choices{margin:0;padding-left:20px;font-size:13.5px;line-height:1.34}
+ol.choices li{margin:0 0 5px}ol.choices .o{color:var(--dim)}ol.choices .p{color:var(--blue)}ol.choices .p::before{content:' '}
 .thumbs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .thumbs figure{margin:0}.thumbs figcaption{font-size:12px}
 section{padding-top:26px}section,.opt{scroll-margin-top:48px}
@@ -126,7 +126,7 @@ dt{color:var(--dim);font-size:14px;padding-top:1px}dd{margin:0}
 .fivehead{color:var(--dim);font-size:14px;margin:0 0 4px}
 .five{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);border:1px solid var(--line);font-size:13px;line-height:1.4}
 .five>div{background:#12151b;padding:7px 9px}.five b{display:block;color:var(--blue);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
-.scroll{overflow-x:auto}.note{color:var(--dim);font-size:14px;margin:-6px 0 18px}
+.scroll{overflow-x:auto}.note{color:var(--dim);font-size:14px;margin:-6px 0 18px;padding-left:20px}
 table{border-collapse:collapse;width:100%;margin:8px 0 14px;font-size:14px}
 th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
 thead th{background:#1f232c;color:var(--dim);font-weight:600}
@@ -212,7 +212,7 @@ for (const a of areas) {
   p(`## ${a.n}. ${a.title}`);
   p(a.intro);
   p(`**My pick:** ${a.pick}`);
-  if (a.wait) { mdTable(a.wait.head, a.wait.rows); p(a.wait.note); }
+  if (a.wait) { mdTable(a.wait.head, a.wait.rows); p(...a.wait.notes.map((n) => `- ${n}`)); }
   if (a.compare) mdTable(a.compare.head, a.compare.rows);
   for (const o of a.options) {
     p(`### ${o.id} · ${o.name}${o.rec ? ' (recommended)' : ''}`);

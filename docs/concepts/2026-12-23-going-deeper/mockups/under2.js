@@ -70,27 +70,14 @@ function fit(cam, pts, [x0, y0, x1, y1]) {
   return bounds();
 }
 
-/** A solid rod between two points: a line that survives the page scaling the picture down. */
-function rod(scene, a, b, t, color, opacity = 1) {
-  const p = new THREE.Vector3(...a), v = new THREE.Vector3(...b).sub(p);
-  const m = new THREE.Mesh(new THREE.BoxGeometry(t, v.length(), t), new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }));
-  m.position.copy(p).addScaledVector(v, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()); scene.add(m); return m;
-}
+/** A solid rod between two points (under.js). */
+const rod = (...a) => U.rod(...a);
 function dashed(scene, a, b, t, color, dash = 4, gap = 3, opacity = 1) {
   const p = new THREE.Vector3(...a), v = new THREE.Vector3(...b).sub(p), L = v.length(); v.normalize();
   for (let s = 0; s < L; s += dash + gap) rod(scene, p.clone().addScaledVector(v, s).toArray(), p.clone().addScaledVector(v, Math.min(L, s + dash)).toArray(), t, color, opacity);
 }
 
 /* ───────── U1: the base as stacked floors ───────── */
-
-/** Floor 1 with its void where the play view has it: north of the west end of the main drift. */
-function levelOne() {
-  const g = U.levelPlan();
-  const fill = (x0, z0, x1, z1, ch) => { for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (g[z]?.[x] !== undefined) g[z][x] = ch; };
-  for (let z = 9; z <= 21; z++) for (let x = 0; x <= 7; x++) if (g[z][x] === 'V') g[z][x] = '#';
-  fill(3, 14, 7, 15, '.'); fill(1, 7, 5, 12, 'V'); fill(2, 6, 4, 6, 'V'); fill(6, 8, 6, 11, 'V'); fill(3, 13, 4, 13, 'V');
-  return g;
-}
 
 function levelTwo() {
   const g = Array.from({ length: U.D }, () => new Array(U.W).fill('#'));
@@ -100,25 +87,126 @@ function levelTwo() {
   fill(8, 9, 15, 10, '.'); fill(30, 19, 37, 20, '.');
   fill(16, 17, 20, 22, 'W'); fill(17, 16, 18, 16, '.');
   fill(25, 7, 28, 12, 'S'); fill(26, 13, 27, 13, '.');
+  fill(20, 12, 25, 17, '.');                                                             // the shaft station
   for (let z = 0; z < U.D; z++) for (let x = 0; x < U.W; x++) if (g[z][x] === '#' && Math.abs((z - 4) - (x - 8) * 0.45) < 2.2 + U.hash(x, z)) g[z][x] = 'o';
   return g;
+}
+
+const TUBE_R = 2.7;     // cells
+/** The natural tube's centre line on level 3, west edge to east edge. */
+function tubePath() {
+  return new THREE.CatmullRomCurve3([[-2, 22.5], [7, 19], [14, 11.5], [22, 7], [30, 7.5], [38, 6], [47, 3.5]].map(([x, z]) => new THREE.Vector3(U.cellX(x), 0, U.cellZ(z))));
 }
 
 function levelThree() {
   const g = Array.from({ length: U.D }, () => new Array(U.W).fill('#'));
   const fill = (x0, z0, x1, z1, ch) => { for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (g[z]?.[x] !== undefined) g[z][x] = ch; };
-  fill(22, 14, 23, 15, '.'); fill(16, 14, 21, 15, '.'); fill(24, 14, 27, 15, '.');
-  // a long natural tube crossing the level
-  for (let x = 0; x < U.W; x++) {
-    const c = 22 - x * 0.34 + Math.sin(x * 0.28) * 3;
-    for (let z = 0; z < U.D; z++) if (Math.abs(z - c) < 2.6 + U.hash(x, z, 3) * 1.2 && (x < 16 || x > 27)) g[z][x] = 'V';
+  fill(20, 12, 25, 17, '.');                                   // the shaft station
+  fill(16, 14, 27, 15, '.');
+  const line = tubePath().getSpacedPoints(300);
+  for (let z = 0; z < U.D; z++) for (let x = 0; x < U.W; x++) {
+    const cx = U.cellX(x + 0.5), cz = U.cellZ(z + 0.5);
+    if (line.some((p) => Math.hypot(p.x - cx, p.z - cz) < (TUBE_R - 0.2) * U.C)) g[z][x] = 'V';
   }
-  for (let z = 0; z < U.D; z++) for (let x = 30; x < U.W; x++) if (g[z][x] === '#' && Math.hypot(x - 37, (z - 22) * 1.3) < 5 + U.hash(x, z, 4) * 2) g[z][x] = 'g';
   return g;
 }
 
-/** The cut edges of one floor's block: its own ground colour, a thin ore band, dark rock below. */
-function slabBase(scene, y, thick, tint, f) {
+/** Level 3's rock tops with the lava tube cut out of them, the tube itself (a rough grey half-round with
+ *  the roof off, dark at the bottom), and the old soil. */
+function deepFloor(scene, g, y, f) {
+  const C = U.C, R = TUBE_R * C, H = U.WALL;
+  // cross-sections along the path: M + 1 points from the far lip (j = 0), under, to the near lip (j = M)
+  const M = 8, N = 150, path = tubePath();
+  const rough = (i, j) => { const a = Math.floor(i / 4), t = i / 4 - a; return 1 + (U.hash(a, j, 41) * (1 - t) + U.hash(a + 1, j, 41) * t - 0.5) * 0.3; };
+  const secs = [], mids = [];
+  for (let i = 0; i <= N; i++) {
+    const p = path.getPointAt(i / N), d = path.getTangentAt(i / N), side = new THREE.Vector3(d.z, 0, -d.x).normalize();
+    mids.push(p);
+    secs.push(Array.from({ length: M + 1 }, (_, j) => {
+      const a = Math.PI * j / M, k = rough(i, j), q = p.clone().addScaledVector(side, Math.cos(a) * R * k);
+      q.y = y + H - Math.sin(a) * (H - 0.1);
+      return q;
+    }));
+  }
+  // rock tops, masked: the station and drifts cell by cell, the tube as the shape between its two lips
+  const cv = document.createElement('canvas'); cv.width = U.W * 24; cv.height = U.D * 24;
+  const c2 = cv.getContext('2d');
+  const X = (x) => (x - U.cellX(0)) / C * 24, Z = (z) => (z - U.cellZ(0)) / C * 24;
+  c2.fillStyle = '#fff'; c2.fillRect(0, 0, cv.width, cv.height);
+  c2.fillStyle = '#000';
+  g.forEach((row, z) => row.forEach((ch, x) => { if (ch === '.') c2.fillRect(x * 24, z * 24, 24, 24); }));
+  c2.beginPath();
+  [...secs.map((s) => s[0]), ...secs.map((s) => s[M]).reverse()].forEach((p, i) => c2[i ? 'lineTo' : 'moveTo'](X(p.x), Z(p.z)));
+  c2.closePath(); c2.fill();
+  const pos = [], cols = [], uv = [];
+  for (let z = 1; z <= 26; z++) for (let x = 0; x <= 44; x++) {
+    const c = col(U.known(g, x, z) ? 0x3d3a3a : 0x1f2026, 0.92 + 0.16 * U.hash(x, z, 9));
+    const x0 = U.cellX(x), x1 = x0 + C, z0 = U.cellZ(z), z1 = z0 + C;
+    for (const [px, pz] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) {
+      pos.push(px, y + H, pz); cols.push(c.r, c.g, c.b); uv.push(X(px) / cv.width, 1 - Z(pz) / cv.height);
+    }
+  }
+  const cap = new THREE.BufferGeometry();
+  cap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  cap.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  cap.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  cap.computeVertexNormals();
+  scene.add(new THREE.Mesh(cap, U.toon({ vertexColors: true, side: THREE.DoubleSide, alphaMap: new THREE.CanvasTexture(cv), alphaTest: 0.5 })));
+
+  // the tube, cut off cleanly at the sides of the block
+  const planes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), -f.x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), f.x1), new THREE.Plane(new THREE.Vector3(0, 0, 1), -f.z0)];
+  const cut = (m) => { m.material.clippingPlanes = planes; return m; };
+  const rock = [0x8c847a, 0x7b746d, 0x5d5860, 0x35323b, 0x35323b, 0x5d5860, 0x7b746d, 0x8c847a];
+  const soup = new U.Soup(), ink = [];
+  const mid = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < M; j++) {
+      const a = secs[i][j], b = secs[i + 1][j], c = secs[i + 1][j + 1], d = secs[i][j + 1];
+      mid.copy(a).add(b).add(c).add(d).multiplyScalar(0.25);
+      n.set(mids[i].x - mid.x, y + H - mid.y, mids[i].z - mid.z).normalize();
+      soup.quad(a.toArray(), b.toArray(), c.toArray(), d.toArray(), col(rock[j], 0.88 + 0.24 * U.hash(Math.floor(i / 3), j, 47)), n.toArray());
+    }
+    for (const j of [0, M]) {
+      cut(rod(scene, secs[i][j].toArray(), secs[i + 1][j].toArray(), 0.55, 0xaaa298));
+      ink.push(...secs[i][j].toArray(), ...secs[i + 1][j].toArray());
+    }
+  }
+  // old flow ledges: rings across the inside, so that it reads as a round tunnel
+  for (let i = 4; i < N; i += 9) for (let j = 0; j < M; j++) ink.push(...secs[i][j].toArray(), ...secs[i][j + 1].toArray());
+  cut(scene.add(soup.mesh(U.toon({ vertexColors: true, side: THREE.DoubleSide }))).children.at(-1));
+  cut(scene.add(U.lines(ink, 0x0b0b0d)).children.at(-1));
+  // rocks fallen from the roof
+  for (let i = 0; i < 16; i++) {
+    const t = 0.06 + 0.87 * (i + U.hash(i, 91) * 0.6) / 16, p = path.getPointAt(t), r = 0.9 + U.hash(i, 92) * 1.3;
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), U.toon({ color: 0x6a645e }));
+    m.position.set(p.x + (U.hash(i, 93) - 0.5) * R * 0.8, y + r * 0.5, p.z + (U.hash(i, 94) - 0.5) * R * 0.8); m.rotation.set(i, i * 2.3, 0);
+    scene.add(m, edges(m, 0x0b0b0d, 20));
+  }
+  // its mouth in the west side of the block: the same cross-section, dark, with a closed rock rim
+  const mouth = Array.from({ length: M + 1 }, (_, j) => {
+    const i = secs.findIndex((s) => s[j].x >= f.x0), a = secs[i - 1][j], b = secs[i][j];
+    const q = a.clone().lerp(b, (f.x0 - a.x) / (b.x - a.x)); q.x = f.x0 - 0.3; return q;
+  });
+  const fan = [];
+  for (let j = 1; j < M; j++) fan.push(...mouth[0].toArray(), ...mouth[j].toArray(), ...mouth[j + 1].toArray());
+  const hole = new THREE.BufferGeometry(); hole.setAttribute('position', new THREE.Float32BufferAttribute(fan, 3));
+  scene.add(new THREE.Mesh(hole, new THREE.MeshBasicMaterial({ color: 0x07070a, side: THREE.DoubleSide })));
+  mouth.forEach((p, j) => rod(scene, p.toArray(), mouth[(j + 1) % mouth.length].toArray(), 0.6, 0xaaa298));
+
+  // old buried soil: one plain brown patch
+  const soil = [];
+  for (let i = 0; i < 40; i++) {
+    const a = i / 40 * Math.PI * 2, k = 1 + 0.12 * Math.sin(a * 3 + 1) + 0.08 * Math.sin(a * 5);
+    soil.push(new THREE.Vector2(U.cellX(36) + Math.cos(a) * 6 * C * k, -(U.cellZ(20.5) + Math.sin(a) * 4 * C * k)));
+  }
+  const patch = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(soil)), new THREE.MeshBasicMaterial({ color: 0x74492a }));
+  patch.rotation.x = -Math.PI / 2; patch.position.y = y + H + 0.1; scene.add(patch);
+  soil.forEach((p, i) => { const q = soil[(i + 1) % soil.length]; rod(scene, [p.x, y + H + 0.15, -p.y], [q.x, y + H + 0.15, -q.y], 0.7, 0xb5865c); });
+}
+
+/** The cut edges of one floor's block: its own ground colour, a thin ore band, dark rock below.
+ *  `top` carries the sides up to the rock tops of a floor, so the block is closed from floor to rim. */
+function slabBase(scene, y, thick, tint, f, top = 0) {
   const w = f.x1 - f.x0, d = f.z1 - f.z0, cx = (f.x0 + f.x1) / 2, cz = (f.z0 + f.z1) / 2;
   const face = (px, pz, ww, rotY, s) => {
     const bands = [[0, 0.45, tint], [0.45, 0.6, 0x7a5a34], [0.6, 1, 0x34333a]];
@@ -126,11 +214,15 @@ function slabBase(scene, y, thick, tint, f) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(ww, (b - a) * thick), new THREE.MeshBasicMaterial({ color: col(c, s) }));
       m.position.set(px, y - (a + b) / 2 * thick, pz); m.rotation.y = rotY; scene.add(m);
     }
+    if (top) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(ww, top), new THREE.MeshBasicMaterial({ color: col(0x2c2a30, s) }));
+      m.position.set(px, y + top / 2, pz); m.rotation.y = rotY; scene.add(m);
+    }
   };
   face(cx, f.z1, w, 0, 1); face(f.x1, cz, d, Math.PI / 2, 0.72); face(f.x0, cz, d, -Math.PI / 2, 0.72);
   const P = [[f.x0, f.z0], [f.x0, f.z1], [f.x1, f.z1], [f.x1, f.z0]], l = [];
-  for (let i = 0; i < 3; i++) for (const yy of [y, y - thick]) l.push(P[i][0], yy, P[i][1], P[i + 1][0], yy, P[i + 1][1]);
-  for (const [x, z] of P.slice(0, 3)) l.push(x, y, z, x, y - thick, z);
+  for (let i = 0; i < 3; i++) for (const yy of [y + top, y - thick]) l.push(P[i][0], yy, P[i][1], P[i + 1][0], yy, P[i + 1][1]);
+  for (const [x, z] of P.slice(0, 3)) l.push(x, y + top, z, x, y - thick, z);
   scene.add(U.lines(l, 0x0b0b0d));
 }
 
@@ -147,8 +239,8 @@ function dipTexture() {
 /** The surface tier: ground, a terraced pit, the shaft head on its floor, a few buildings. */
 function surfaceTier(scene, y, f) {
   const px = U.cellX(23), pz = U.cellZ(15);       // the pit sits over the shaft
-  const benches = 6, step = 2.2;
-  const radius = (i) => 34 - i * 4;
+  const benches = 4, step = 1.6;
+  const radius = (i) => 36 - i * 4;
   const shape = new THREE.Shape();
   shape.moveTo(f.x0, -f.z0); shape.lineTo(f.x1, -f.z0); shape.lineTo(f.x1, -f.z1); shape.lineTo(f.x0, -f.z1); shape.lineTo(f.x0, -f.z0);
   const ring = (r) => { const pts = []; for (let k = 0; k < 20; k++) { const a = -k / 20 * Math.PI * 2; pts.push(new THREE.Vector2(px + Math.cos(a) * r, -(pz + Math.sin(a) * r * 0.82))); } return pts; };
@@ -159,7 +251,7 @@ function surfaceTier(scene, y, f) {
     const s = new THREE.Shape(ring(radius(i)));
     if (i < benches - 1) s.holes.push(new THREE.Path(ring(radius(i + 1))));
     const yy = y - (i + 1) * step;
-    flat(s, i % 2 ? 0xa8823f : 0xc29a63, yy);
+    flat(s, i === benches - 1 ? 0x8f8b84 : i % 2 ? 0xa8823f : 0xc29a63, yy);
     const r = ring(radius(i)), pos = [];
     for (let k = 0; k < r.length; k++) {
       const a = r[k], b = r[(k + 1) % r.length];
@@ -213,33 +305,45 @@ export function shaftHead(scene, x, y, z, k = 1) {
 
 export function renderExploded() {
   const r = U.renderer();
+  r.localClippingEnabled = true;                  // the lava tube is cut off at the sides of its floor
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0c10);
   const cam = new THREE.PerspectiveCamera(20, innerWidth / innerHeight, 1, 6000);
   const gap = 70;
   // the floors are trimmed to the part in use, so what is in them draws larger
-  const f = { x0: U.cellX(1), x1: U.cellX(45), z0: U.cellZ(1), z1: U.cellZ(27) };
-  const clip = (x, z) => x >= 1 && x <= 44 && z >= 1 && z <= 26;
+  const f = { x0: U.cellX(0), x1: U.cellX(45), z0: U.cellZ(1), z1: U.cellZ(27) };      // west to cell 0: the void reaches it
+  const clip = (x, z) => x >= 0 && x <= 44 && z >= 1 && z <= 26;
   surfaceTier(scene, 0, f);
-  const g1 = levelOne();
-  U.buildLevel(scene, g1, { y: -gap, fog: true, clip, floorColors: { D: 0x4a4e57, V: 0x34477a } }); U.furnish(scene, g1, { y: -gap, lights: false, people: true, hallLight: 0x97a3ba, voidPeople: false });
-  for (let i = 0; i < 4; i++) box(scene, U.cellX(3.25 + i * 0.5), -gap, U.cellZ(14), 2, 6, 1.6, i % 2 ? 0x2a2d33 : 0xf5c531, false);   // the shut bulkhead
-  slabBase(scene, -gap, 7, 0x59524c, f);
+  // floor 1 is the play view's: the same plan, void and doors
+  const g1 = U.withVoid();
+  // no tunnel is being placed here, so the cells planned for one are still unbroken ore
+  for (const row of g1) row.forEach((ch, x) => { if (ch === 'G') row[x] = 'o'; });
+  U.buildLevel(scene, g1, { y: -gap, fog: true, clip, cavity: U.VOID_BLOCK, floorColors: { D: 0x4a4e57 } }); U.furnish(scene, g1, { y: -gap, lights: false, people: true, hallLight: 0x97a3ba, voidPeople: false, shaft: false });
+  U.station(scene, -gap);
+  U.naturalVoid(scene, g1, { y: -gap });
+  U.bulkheads(scene, { y: -gap });
+  slabBase(scene, -gap, 7, 0x59524c, f, U.WALL);
   const g2 = levelTwo();
-  U.buildLevel(scene, g2, { y: -2 * gap, clip }); slabBase(scene, -2 * gap, 7, 0x4a4448, f);
+  U.buildLevel(scene, g2, { y: -2 * gap, clip }); slabBase(scene, -2 * gap, 7, 0x4a4448, f, U.WALL);
+  U.station(scene, -2 * gap);
   const put2 = (id, x, z, o = {}) => scene.add(U.building(id, U.cellX(x), -2 * gap, U.cellZ(z), { maxH: 9, ...o }));
-  put2('smelter', 18.5, 20); put2('storageYard', 27, 10); put2('excavator', 9, 8, { scale: 1.2 }); put2('excavator', 36.5, 21, { scale: 1.2 }); put2('excavator', 15, 7, { scale: 1.2 });
+  put2('smelter', 18.5, 20); put2('storageYard', 27, 10);
+  // each digger's wheel to the face of its heading: north, south, north
+  put2('excavator', 9, 8, { scale: 1.2, rot: Math.PI / 2 }); put2('excavator', 36.5, 21, { scale: 1.2, rot: -Math.PI / 2 }); put2('excavator', 15, 7, { scale: 1.2, rot: Math.PI / 2 });
   [[10, 9], [16.5, 8], [31, 20], [37.5, 19], [20, 18.5], [28, 14.5]].forEach(([x, z], i) => scene.add(U.person(U.cellX(x), -2 * gap, U.cellZ(z), [0xff9d3c, 0xf2efe6][i % 2], 1.7)));
   const g3 = levelThree();
-  U.buildLevel(scene, g3, { y: -3 * gap, clip }); slabBase(scene, -3 * gap, 7, 0x3c3a42, f);
-  // the shaft through all of them
+  U.buildLevel(scene, g3, { y: -3 * gap, clip, cavity: { x0: 0, z0: 0, x1: U.W - 1, z1: U.D - 1 } });
+  deepFloor(scene, g3, -3 * gap, f);
+  slabBase(scene, -3 * gap, 7, 0x3c3a42, f, U.WALL);
+  U.station(scene, -3 * gap);
+  // the shaft: each run starts under one floor and ends on the next floor's cage
   const sx = U.cellX(23), sz = U.cellZ(15);
-  for (const [a, b] of [[-12, -gap + 7], [-gap - 7, -2 * gap + 7], [-2 * gap - 7, -3 * gap + 7]]) {
+  for (const [a, b] of [[-9, -gap + U.CAGE], [-gap - 7, -2 * gap + U.CAGE], [-2 * gap - 7, -3 * gap + U.CAGE]]) {
     for (const [dx, dz] of [[-2.6, 2.6], [2.6, 2.6], [2.6, -2.6], [-2.6, -2.6]]) rod(scene, [sx + dx, a, sz + dz], [sx + dx, b, sz + dz], 0.7, 0xf0c33c);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(5.2, a - b, 5.2), new THREE.MeshBasicMaterial({ color: 0xf0c33c, transparent: true, opacity: 0.22, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(5.2, a - b, 5.2), new THREE.MeshBasicMaterial({ color: 0xf0c33c, transparent: true, opacity: 0.32, depthWrite: false }));
     m.position.set(sx, (a + b) / 2, sz); scene.add(m);
   }
   U.keyLights(scene, { sun: 1.7, hemi: 0.95 });
-  for (const [x, z, c, y] of [[11, 10, 0xffc682, -gap], [31, 10, 0x97a3ba, -gap], [10, 20, 0x9dff6a, -gap], [18, 20, 0xffa040, -2 * gap], [23, 15, 0xffd070, -3 * gap], [6, 20, 0x8fa8ff, -3 * gap], [13, 17, 0x8fa8ff, -3 * gap], [33, 11, 0x8fa8ff, -3 * gap], [41, 7, 0x8fa8ff, -3 * gap], [37, 22, 0xd8c27a, -3 * gap]]) {
+  for (const [x, z, c, y] of [[11, 10, 0xffc682, -gap], [31, 10, 0x97a3ba, -gap], [10, 20, 0x9dff6a, -gap], [18, 20, 0xffa040, -2 * gap], [23, 15, 0xffd070, -3 * gap], [5, 20, 0x8d877e, -3 * gap], [14, 11, 0x8d877e, -3 * gap], [32, 7, 0x8d877e, -3 * gap], [42, 5, 0x8d877e, -3 * gap]]) {
     const l = new THREE.PointLight(c, 220, 50, 1.3); l.position.set(U.cellX(x), y + 14, U.cellZ(z)); scene.add(l);
   }
   U.orbit(cam, [0, -1.5 * gap, -4], 1150, 29, Math.PI / 2 + 0.3);
@@ -251,7 +355,7 @@ export function renderExploded() {
   r.render(scene, cam);
 
   ov().innerHTML = '';
-  panel('<b>DEEP LEVELS</b><small>One shaft, three floors. You dig<br>one floor at a time.<br>[ and ] change floor.</small>', 18, 20, 'width:404px');
+  panel('<b>DEEP LEVELS</b><small>One shaft, three floors. You dig<br>one floor at a time.<br>Keys ' + U.keyCap('[') + ' and ' + U.keyCap(']') + ' change floor.</small>', 18, 20, 'width:404px');
   const left = (y, html, c) => {
     const a = scr(cam, [f.x0, y, f.z0]), b = scr(cam, [f.x0, y, f.z1]);
     const X = a[0] + (b[0] - a[0]) * 0.5, Y = a[1] + (b[1] - a[1]) * 0.5 + 3;
@@ -262,8 +366,8 @@ export function renderExploded() {
   };
   left(0, '<b>SURFACE</b><small>The pit reaches rock. A shaft head goes on its floor.</small>', '#c29a63');
   left(-gap, '<b>LEVEL 1 · −20 m</b><small>Live here: homes, farm, data hall, workshop. Safe from flares.</small>', '#8fe07a');
-  left(-2 * gap, '<b>LEVEL 2 · −45 m</b><small>Mine here: headings follow the ilmenite, pillars hold the roof.</small>', '#f0a040');
-  left(-3 * gap, '<b>LEVEL 3 · −80 m</b><small>Deep finds: a natural tube, old buried soil. Unlocked late.</small>', '#8fa8ff');
+  left(-2 * gap, '<b>LEVEL 2 · −45 m</b><small>Mine here: tunnels follow the orange ore (ilmenite), pillars hold the roof.</small>', '#f0a040');
+  left(-3 * gap, '<b>LEVEL 3 · −80 m</b><small>Deep finds: a lava tube (an empty tunnel left by old lava) and old buried soil. Unlocked late.</small>', '#8fa8ff');
   return true;
 }
 
@@ -298,8 +402,8 @@ export function renderCut() {
   const layer = (y, a, k, color, z) => flat([...wavy(y, a, k), [118, -110], [-118, -110]], color, z);
   layer(-14.4, 1.0, 0.11, 0x55535a, 0.02);         // fractured basalt
   layer(-36, 2.2, 0.07, 0x45444c, 0.03);           // basalt flow
-  layer(-52, 2.0, 0.05, 0x9a5a2a, 0.04);           // ilmenite-rich flow
-  layer(-57, 2.0, 0.05, 0x3a3941, 0.05);
+  layer(-43.5, 1.4, 0.05, 0x9a5a2a, 0.04);         // ore layer (ilmenite), where level 2 runs
+  layer(-54, 1.6, 0.05, 0x3a3941, 0.05);
   layer(-70.5, 1.4, 0.09, 0x6d5434, 0.06);         // buried soil
   layer(-75.5, 1.4, 0.09, 0x2e2e37, 0.07);
   for (let i = 0; i < 520; i++) {                  // stones and cracks
@@ -321,7 +425,7 @@ export function renderCut() {
   thick([sx - 2.2, -86], [sx - 2.2, -12.5], 0.45, 0xf0c33c, 1.8); thick([sx + 2.2, -86], [sx + 2.2, -12.5], 0.45, 0xf0c33c, 1.8);
   rect(sx - 2.6, -30, sx + 2.6, -24.8, 0xc89622, 2);
   const gallery = (y, x0, x1) => cave(x0, y, x1 - x0, 3.6, 0x2a2931, 1.2);
-  gallery(-30, -100, 84); gallery(-49, -74, 70); gallery(-86, -37, 70);
+  gallery(-30, -100, 84); gallery(-49, -74, 70); gallery(-86, -37, 66);
   const room = (id, x, y, w, h, color, o = {}) => {
     cave(x, y, w, h, color, 1.4);
     if (id) { const b = U.building(id, x + w / 2, y, 4, { maxH: h - 1.2, ...o }); scene.add(b); }
@@ -330,29 +434,37 @@ export function renderCut() {
   room('habitat', -98, -30, 18, 11, 0x4a3b2c); room('habitat', -77, -30, 18, 11, 0x4a3b2c);
   room('hydroponics', -24, -30, 26, 11, 0x1f3319, { rot: Math.PI / 2 });
   for (let i = 0; i < 6; i++) for (const yy of [-29.6, -27.6]) if (i < 2 || i > 3) { flat([[-23 + i * 4, yy], [-20 + i * 4, yy], [-20 + i * 4, yy + 0.7], [-23 + i * 4, yy + 0.7]], 0x3f4a35, 6); flat([[-22.8 + i * 4, yy + 0.7], [-20.2 + i * 4, yy + 0.7], [-20.8 + i * 4, yy + 1.6], [-22.2 + i * 4, yy + 1.6]], 0x86d147, 6); }
-  room('lab', 6, -30, 19, 11, 0x3a3326);
-  room('serverMonolith', 29, -30, 11, 11, 0x1a2540, { cold: true }); room('serverMonolith', 41.5, -30, 11, 11, 0x1a2540, { cold: true });
+  room('lab', 6, -30, 19, 11, 0x3a3326, { mounted: false });
+  for (const x0 of [29, 41.5]) {                    // data rooms: a row of three racks in each
+    room(null, x0, -30, 11, 11, 0x1a2540);
+    for (let i = 0; i < 3; i++) {
+      const a = x0 + 0.9 + i * 3.3;
+      rect(a, -30, a + 2.6, -22, 0x0b0f18, 6);
+      line([[a, -30], [a, -22], [a + 2.6, -22], [a + 2.6, -30]], 0xaec2e4, 6.2);
+      for (let k = 0; k < 6; k++) rect(a + 0.45, -29.2 + k * 1.2, a + 2.15, -28.7 + k * 1.2, k % 2 ? 0x62d8ff : 0x3f86e0, 6.1);
+    }
+  }
   room('partsFab', 58, -30, 22, 11, 0x2e2938);
   dashBox(84, -30.6, 104, -19, 0xc9d2de, 0.4);
   // level 2: make, with the east face being dug
-  room('smelter', 18, -49, 26, 12, 0x3a2416); room('storageYard', -2, -49, 16, 10, 0x2a2830); room('excavator', -74, -49, 15, 9, 0x241a12, { rot: Math.PI / 2 });
-  room('excavator', 56, -49, 13, 8, 0x241a12, { rot: -Math.PI / 2 });
+  room('smelter', 18, -49, 26, 12, 0x3a2416); room('storageYard', -2, -49, 16, 10, 0x2a2830); room('excavator', -74, -49, 15, 9, 0x241a12, { rot: Math.PI });
+  room('excavator', 56, -49, 13, 8, 0x241a12);
   // the planned extension: a blue ghost with a dashed edge, with rubble at the face being dug
-  rect(70, -49.9, 106, -45.4, 0x45b4ff, 7, 0.32);
+  rect(70, -49.9, 106, -45.4, 0x45b4ff, 7, 0.6);
   dashBox(70, -49.9, 106, -45.4, 0x8fdcff, 0.65);
   for (let i = 0; i < 9; i++) rect(70.6 + U.hash(i, 71) * 4, -49.5 + U.hash(i, 72) * 1.6, 71.6 + U.hash(i, 71) * 4, -48.7 + U.hash(i, 72) * 1.6, 0x9b948a, 7.4);
   // level 3: a void and the deep soil
-  const blob = []; for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2; const k = 1 + (U.hash(i, 31) - 0.5) * 0.35; blob.push([62 + Math.cos(a) * 22 * k, -79 + Math.sin(a) * 9 * k]); }
-  flat(blob, 0x121219, 1.5); line([...blob, blob[0]], 0x8fa8ff, 2);
+  const blob = []; for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2; const k = 1 + (U.hash(i, 31) - 0.5) * 0.35; blob.push([80 + Math.cos(a) * 22 * k, -84.2 + Math.sin(a) * 9 * k]); }
+  flat(blob, 0x121219, 1.7); line([...blob, blob[0]], 0x8fa8ff, 2);
   room('reactor', -26, -86, 20, 13, 0x302619);
   // where the shaft would go next
   rect(sx - 3, -100, sx + 3, -86.9, 0x45b4ff, 7, 0.22);
   dashBox(sx - 3, -100, sx + 3, -86.9, 0x8fdcff, 0.5);
   // people
-  [[-93, -30], [-84, -30], [-65, -30], [-21.5, -30], [-0.5, -30], [9, -30], [21.5, -30], [62, -30], [76, -30], [21, -49], [40, -49], [-69, -49], [58, -49], [-23, -86], [-9, -86]]
+  [[-93, -30], [-84, -30], [-65, -30], [-21.5, -30], [-0.5, -30], [9, -30], [21.5, -30], [62, -30], [76, -30], [21, -49], [40, -49], [-60.5, -49], [58, -49], [-23, -86], [-9, -86]]
     .forEach(([x, y], i) => scene.add(U.person(x, y, 9, [0xf2efe6, 0xff9d3c, 0x8fd0ff][i % 3], 1.9)));
-  // surface models
-  const s = (id, x, k = 1, o = {}) => scene.add(U.building(id, x, 0.3, 4, { lit: 0, scale: k, ...o }));
+  // surface models; this view is level, so the wings stand well up to show their cells
+  const s = (id, x, k = 1, o = {}) => scene.add(U.building(id, x, 0.3, 4, { lit: 0, scale: k, tilt: 1.15, ...o }));
   s('solar', -105, 0.9); s('lander', 14, 0.95); s('smelter', 40, 1.0); s('solar', 64, 0.9); s('solar', 77, 0.9); s('relayMast', 96, 1.0);
   // shaft head on the pit floor
   const hy = -12.5, yel = 0xf0c33c;
@@ -374,15 +486,15 @@ export function renderCut() {
   /** centred on a world point */
   const mid = (x, y, html, extra = '') => say(x, y, html, 'transform:translate(-50%,-50%);' + extra);
   say(-115.5, 25.6, '<b>THE CUT</b> &nbsp;side view of the ground under your base');
-  mid(-63, 9.4, 'Shaft head on the pit floor');
+  tag(cam, [sx, -12.5 + 19, 3.6], 'Shaft head on the pit floor', 30, '#f0c33c');
   say(-115.5, -4.2, 'loose ground', 'background:rgba(48,40,28,.94);border-color:#d9c79e');
-  say(-115.5, -40.5, 'basalt'); say(-115.5, -52.2, 'ilmenite-rich flow', 'border-color:#f0a040'); say(-115.5, -70, 'old buried soil', 'border-color:#d8c27a');
+  say(-115.5, -36.6, 'basalt'); say(-115.5, -45.6, 'ore layer (ilmenite)', 'border-color:#f0a040'); say(-115.5, -70, 'old buried soil', 'border-color:#d8c27a');
   mid(23, -33.7, '<b>L1 · −20 m</b> &nbsp;home · farm · labs · data · parts');
   mid(14, -54.6, '<b>L2 · −45 m</b> &nbsp;mining and smelting');
   mid(8, -92.5, '<b>L3 · −80 m</b> &nbsp;power and deep finds');
-  mid(62, -79, 'natural void', 'border-color:#8fa8ff');
+  mid(80, -84.2, 'natural void', 'border-color:#8fa8ff');
   const [hx, hy2] = at(94, -24.8); el('txt', `left:${hx}px;top:${hy2}px;transform:translate(-50%,-50%);font-size:21px;font-weight:600`, '+ build here');
-  mid(92, -39, '<b>EXTEND GALLERY · +36 m</b><small>100◆ · about 2 min</small>', 'border:2px solid #8fdcff;text-align:center');
+  mid(92, -39, '<b>EXTEND PASSAGE · +36 m</b><small>100◆ · about 2 min</small>', 'border:2px solid #8fdcff;text-align:center');
   cursor(...at(105, -47.4));
   const [bx, by] = at(sx - 5.5, -93.4);
   panel('<b>▼ DEEPEN SHAFT</b><small>to −110 m · 240◆</small>', bx, by, 'transform:translate(-100%,-50%);background:#f2f2ee;color:#14161a;text-align:center').querySelector('small').style.color = '#3a3f46';
@@ -409,6 +521,12 @@ export function renderHollows() {
   }
   for (let y = -20; y > B.y; y -= 20) for (const [a, b] of [[[B.x0, y, B.z1], [B.x0, y, B.z0]], [[B.x0, y, B.z0], [B.x1, y, B.z0]]]) dashed(scene, a, b, 0.35, 0x6f8fae, 3, 3, 0.8);
   for (const [a, b] of [[[B.x0, 0, B.z1], [B.x0, B.y, B.z1]], [[B.x0, 0, B.z0], [B.x0, B.y, B.z0]], [[B.x1, 0, B.z0], [B.x1, B.y, B.z0]], [[B.x0, B.y, B.z1], [B.x0, B.y, B.z0]], [[B.x0, B.y, B.z0], [B.x1, B.y, B.z0]]]) rod(scene, a, b, 0.45, 0x6f8fae);
+  // the near walls, front and right: barely tinted, with faint depth lines and clear edges down to the
+  // bottom, so that everything under the surface is seen to be inside the ground
+  wall([[B.x0, 0, B.z1], [B.x1, 0, B.z1], [B.x1, B.y, B.z1], [B.x0, B.y, B.z1]], 0x8fa3b8, 0.04);
+  wall([[B.x1, 0, B.z0], [B.x1, 0, B.z1], [B.x1, B.y, B.z1], [B.x1, B.y, B.z0]], 0x8fa3b8, 0.09);
+  for (let y = -20; y > B.y; y -= 20) for (const [a, b] of [[[B.x0, y, B.z1], [B.x1, y, B.z1]], [[B.x1, y, B.z1], [B.x1, y, B.z0]]]) dashed(scene, a, b, 0.3, 0x6f8fae, 3, 4, 0.4);
+  for (const [a, b] of [[[B.x1, 0, B.z1], [B.x1, B.y, B.z1]], [[B.x0, B.y, B.z1], [B.x1, B.y, B.z1]], [[B.x1, B.y, B.z1], [B.x1, B.y, B.z0]]]) rod(scene, a, b, 0.45, 0x6f8fae);
   // the surface: a thin see-through sheet with a survey grid, holed by the pit
   const inPit = (x, z) => Math.hypot(x - pitC[0], (z - pitC[1]) / SQ) < pitR[0];
   // below ground, the pit's own surfaces show only through its mouth, as they would in solid rock
@@ -453,9 +571,10 @@ export function renderHollows() {
   for (let y = floorY - 5; y > deep + 3; y -= 5) scene.add(U.lines([column.position.x - 3.3, y, pitC[1] + 3.3, column.position.x + 3.3, y, pitC[1] + 3.3, column.position.x + 3.3, y, pitC[1] + 3.3, column.position.x + 3.3, y, pitC[1] - 3.3], 0x4a3808));
   box(scene, pitC[0] - 2.5, deep - 3, pitC[1], 11, 6.5, 11, 0xc89622);
   const put = (id, x, y, z, o = {}) => scene.add(U.building(id, x, y, z, { maxH: 13, scale: 1.3, ...o }));
-  put('lander', -96, 0, -40, { lit: 0 }); put('solar', -100, 0, -10, { lit: 0 }); put('solar', -74, 0, -52, { lit: 0 }); put('solar', -52, 0, -56, { lit: 0 }); put('smelter', 8, 0, -56, { lit: 0 }); put('relayMast', 110, 0, 40, { lit: 0 });
+  put('lander', -9, 0, -58, { lit: 0 }); put('solar', 21, 0, -61, { lit: 0 }); put('solar', -74, 0, -52, { lit: 0 }); put('solar', -52, 0, -56, { lit: 0 }); put('smelter', 8, 0, -56, { lit: 0 }); put('relayMast', -24, 0, -62, { lit: 0 });   // at the back edge, over no cavern
   // half tubes (open on top) and bowls, seen from above
-  const trough = (pts, rad, color, inner) => {
+  /** `gap` leaves a stretch of the lip lines open. */
+  const trough = (pts, rad, color, inner, gap = null) => {
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
     const N = 80, M = 12, pos = [], idx = [], rims = [];
     for (let i = 0; i <= N; i++) {
@@ -471,7 +590,7 @@ export function renderHollows() {
     for (let i = 0; i < N; i++) { const a = fp[i * 2], b = fp[i * 2 + 1], c = fp[i * 2 + 2], e = fp[i * 2 + 3]; floor.push(...a, ...b, ...c, ...b, ...e, ...c); }
     const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(floor, 3)); fg.computeVertexNormals();
     scene.add(new THREE.Mesh(fg, U.toon({ color: inner, side: THREE.DoubleSide })));
-    const l = []; for (let i = 0; i < N; i++) { const a = rims[i * 2], b = rims[i * 2 + 2], c = rims[i * 2 + 1], e = rims[i * 2 + 3]; l.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, e.x, e.y, e.z); }
+    const l = []; for (let i = 0; i < N; i++) for (const e of [0, 1]) { const a = rims[i * 2 + e], b = rims[i * 2 + 2 + e]; if (!gap?.(a, b, e)) l.push(a.x, a.y, a.z, b.x, b.y, b.z); }
     scene.add(U.lines(l, 0x9fd4ff, 0.95));
   };
   const bowl = (x, y, z, rad, color, inner) => {
@@ -489,23 +608,57 @@ export function renderHollows() {
   };
   const A = [-6, -36, -20], Bf = [50, -42, 12], C = [97, -48, -34];
   const tube = [[-64, -66, 50], [-30, -68, 40], [8, -66, 44], [44, -68, 52], [80, -66, 40], [112, -68, 40]];
-  trough(tube, 11.5, 0x4a4652, 0x6b6470);
+  // the shaft's tunnel into the lava tube: each line along it ends on the lip of the tube's far wall
+  const sh = [pitC[0] - 2.5, -43, pitC[1]];
+  const tubeCurve = new THREE.CatmullRomCurve3(tube.map((p) => new THREE.Vector3(...p)));
+  const farLip = Array.from({ length: 81 }, (_, i) => {           // the same points trough() gives that lip
+    const p = tubeCurve.getPoint(i / 80), d = tubeCurve.getTangent(i / 80), side = new THREE.Vector3(-d.z, 0, d.x).normalize();
+    return p.addScaledVector(side, -11.5 * (1 + (U.hash(i, 12, 41) - 0.5) * 0.16));
+  });
+  const way = new THREE.Vector3(-50 - sh[0], 0, 34 - sh[2]).normalize(), across = new THREE.Vector3(-way.z, 0, way.x), JR = 4.2;
+  /** where a level line from `p`, heading `way`, reaches the lip */
+  const onLip = (p) => {
+    for (let i = 0; i < 80; i++) {
+      const a = farLip[i], ex = farLip[i + 1].x - a.x, ez = farLip[i + 1].z - a.z, det = ex * way.z - ez * way.x;
+      const t = (ex * (a.z - p.z) - ez * (a.x - p.x)) / det, u = (way.x * (a.z - p.z) - way.z * (a.x - p.x)) / det;
+      if (t > 0 && u >= 0 && u <= 1) return new THREE.Vector3(p.x + way.x * t, a.y + (farLip[i + 1].y - a.y) * u, p.z + way.z * t);
+    }
+    throw new Error('the tunnel misses the tube');
+  };
+  /** a line along the tunnel, `off` metres to one side of its middle and `down` metres below */
+  const along = (off, down) => {
+    const a = new THREE.Vector3(...sh).addScaledVector(across, off), b = onLip(a);
+    b.addScaledVector(way, -down * 0.8);        // lower down, stop short of the tube's rough wall
+    a.y -= down; b.y -= down;
+    return [a, b];
+  };
+  const join = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((j) => along(Math.cos(Math.PI * j / 8) * JR, Math.sin(Math.PI * j / 8) * JR * 0.75));
+  const joinX = [join[0][1].x, join[8][1].x].sort((a, b) => a - b);
+  trough(tube, 11.5, 0x4a4652, 0x6b6470, (a, b, far) => far === 1 && (a.x + b.x) / 2 > joinX[0] && (a.x + b.x) / 2 < joinX[1]);
   bowl(...A, 24, 0x57504a, 0x8d7c66);
   bowl(...Bf, 19, 0x46535a, 0x4f7446);
   bowl(...C, 15, 0x3b4150, 0x39414f);
   // drifts already bought: built, straight
-  const sh = [pitC[0] - 2.5, -43, pitC[1]];
-  trough([sh, [-25, -42, -8]], 4.2, 0x7d828b, 0xaeb4be);
-  trough([sh, [-30, -68, 39]], 4.2, 0x7d828b, 0xaeb4be);
-  trough([[13, -42, -9], [34, -46, 3]], 4.2, 0x7d828b, 0xaeb4be);
+  // every tunnel end runs on into the wall of what it joins
+  trough([sh, [-23.5, -39, -8.4]], 4.2, 0x7d828b, 0xaeb4be);
+  const skin = (strips, color) => {
+    const pos = [];
+    for (let j = 0; j + 1 < strips.length; j++) { const [a, b] = strips[j], [d, c] = strips[j + 1]; for (const p of [a, b, c, a, c, d]) pos.push(p.x, p.y, p.z); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    scene.add(new THREE.Mesh(g, U.toon({ color, side: THREE.DoubleSide })));
+  };
+  skin(join, 0x7d828b);
+  skin([along(JR * 0.62, JR * 0.55), along(-JR * 0.62, JR * 0.55)], 0xaeb4be);
+  scene.add(U.lines([join[0], join[8]].flatMap(([a, b]) => [a.x, a.y, a.z, b.x, b.y, b.z]), 0x9fd4ff, 0.95));
+  trough([[9, -40, -11], [34.2, -45, 3]], 4.2, 0x7d828b, 0xaeb4be);
   // the drift being bought: a dashed ghost from the farm to the new chamber
-  const d0 = [63, -47, 0], d1 = [86, -52, -23];
+  const d0 = [62.5, -46, -0.4], d1 = [89, -51, -26];
   const dv = [d1[0] - d0[0], d1[2] - d0[2]], dl = Math.hypot(...dv), side = [-dv[1] / dl * 4.6, dv[0] / dl * 4.6];
   wall([[d0[0] + side[0], d0[1], d0[2] + side[1]], [d1[0] + side[0], d1[1], d1[2] + side[1]], [d1[0] - side[0], d1[1], d1[2] - side[1]], [d0[0] - side[0], d0[1], d0[2] - side[1]]], 0x45b4ff, 0.3);
   for (const k of [-1, 1]) dashed(scene, [d0[0] + side[0] * k, d0[1], d0[2] + side[1] * k], [d1[0] + side[0] * k, d1[1], d1[2] + side[1] * k], 1.3, 0x8fdcff, 4.5, 3);
   // modules and people in the hollows
   const fa = A[1] - 24 * 0.34, fb = Bf[1] - 19 * 0.34;
-  put('habitat', -16, fa, -24, { scale: 1.6 }); put('habitat', 3, fa, -12, { scale: 1.6 }); put('lab', 2, fa, -33, { scale: 1.4 });
+  put('habitat', -16, fa, -24, { scale: 1.6 }); put('habitat', 3, fa, -12, { scale: 1.6 }); put('lab', 2, fa, -33, { scale: 1.4, mounted: false });
   put('hydroponics', 50, fb, 12, { scale: 1.5, maxH: 11 });
   const ft = -68 - 11.5 * 0.55;
   put('serverMonolith', 12, ft, 44, { cold: true, scale: 1.0, maxH: 9 }); put('serverMonolith', 23, ft, 46, { cold: true, scale: 1.0, maxH: 9 }); put('storageYard', 50, ft, 51, { scale: 1.1, maxH: 8 });
@@ -524,25 +677,25 @@ export function renderHollows() {
   U.keyLights(scene, { sun: 1.9, hemi: 1.0 });
   for (const [x, y, z, c] of [[A[0], -22, A[2], 0xffc682], [Bf[0], -28, Bf[2], 0x9dff6a], [22, -56, 44, 0x5fb4ff]]) { const l = new THREE.PointLight(c, 500, 55, 1.3); l.position.set(x, y, z); scene.add(l); }
   U.orbit(cam, [0, -36, 0], 700, 31, Math.PI / 2 - 0.2);
-  const pts = []; for (const y of [0, B.y]) for (const x of [B.x0, B.x1]) for (const z of [B.z0, B.z1]) { if (y && z === B.z1 && x === B.x1) continue; pts.push([x, y, z]); }
-  fit(cam, pts, [104, 70, 1578, 834]);
+  const pts = []; for (const y of [0, B.y]) for (const x of [B.x0, B.x1]) for (const z of [B.z0, B.z1]) pts.push([x, y, z]);
+  fit(cam, pts, [24, 70, 1576, 832]);
   r.render(scene, cam);
 
   ov().innerHTML = '';
-  panel('<b>SOUNDED HOLLOWS</b> &nbsp;see-through view: what the survey has found under you', 18, 16);
-  // depth scale on the front left edge
-  for (let d = 0; d <= 80; d += 20) { const [x, y] = scr(cam, [B.x0, -d, B.z1]); el('txt', `right:${innerWidth - x + 8}px;top:${y - 15}px;font-size:22px;color:#c3dcf2`, d ? `${d} m —` : 'surface —'); }
+  panel('<b>HIDDEN HOLLOWS</b> &nbsp;see-through view: what the survey has found under you', 18, 16);
   tag(cam, [pitC[0] - 2.5, 3, pitC[1] - 14], 'PIT AND SHAFT<small>pit floor 12 m down</small>', 44, '#f0c33c', -40);
-  tag(cam, [A[0] - 8, fa - 6, A[2] + 22], 'CAVERN A · HOMES · 44 m<small>natural chamber, lined</small>', -34);
-  tag(cam, [Bf[0], fb - 6, Bf[2] + 17], 'CAVERN B · FARM · 49 m', -30, null, -74);
-  tag(cam, [-44, -76, 47], 'LAVA TUBE · 74 m<small>data halls and stores</small>', -18, '#8fa8ff', -40);
-  tag(cam, [C[0] + 2, C[1] - 7, C[2] + 13], 'CAVERN C · 53 m<small>sounded · empty</small>', -30);
-  tag(cam, [ore[0] - 4, ore[1] + 3, ore[2] - 8], 'ILMENITE · 58 m<small>sounded · mine it</small>', 34, '#f0a040', -10);
-  tag(cam, [echo[0], 0.4, echo[2]], '? ECHO · about 66 m<small>not yet sounded</small>', 24, '#f0a040', 0);
+  /** a point on the near side of a bowl, a little under its rim: `a` is the bearing from due south, east positive */
+  const onBowl = ([x, y, z], rad, a = 0) => [x + Math.sin(a) * rad * 0.92, y - rad * 0.6 * 0.39, z + Math.cos(a) * rad * 0.92];
+  tag(cam, onBowl(A, 24, -0.35), 'CAVERN A · HOMES · 44 m<small>natural cave, walls sealed</small>', -62);
+  tag(cam, onBowl(Bf, 19), 'CAVERN B · FARM · 49 m', -30, null, -112);   // short, to stay off the lava tube
+  tag(cam, [-44, -76, 47], 'LAVA TUBE · 74 m<small>data halls and stores</small>', -18, '#8fa8ff', -100);
+  tag(cam, onBowl(C, 15), 'CAVERN C · 53 m<small>surveyed · empty</small>', -56, null, 14);
+  tag(cam, [ore[0] - 4, ore[1] + 3, ore[2] - 8], 'ILMENITE ORE · 58 m<small>surveyed · mine it</small>', 34, '#f0a040', -34);
+  tag(cam, [echo[0], echo[1] + 3.4, echo[2]], '? SOMETHING DOWN THERE<small>about 66 m · not yet checked</small>', 62, '#f0a040', 16);
   const mid = [(d0[0] + d1[0]) / 2, (d0[1] + d1[1]) / 2, (d0[2] + d1[2]) / 2];
-  tag(cam, [mid[0] + 2, mid[1], mid[2] + 3], 'NEW DRIFT B → C · 33 m<small>95◆ · about 2 min</small>', -112, '#8fdcff', 70);
+  tag(cam, [mid[0] + 2, mid[1], mid[2] + 3], 'NEW TUNNEL B → C · 33 m<small>95◆ · about 2 min</small>', -128, '#8fdcff', 92);
   cursor(...scr(cam, [d1[0] - 4, d1[1], d1[2] + 4]));
-  bar([['BUY DRIFT · 95◆', true], ['SOUND', false]], 800, 846);
+  bar([['BUY TUNNEL · 95◆', true], ['SURVEY', false]], 800, 846);
   return true;
 }
 
@@ -558,14 +711,11 @@ export function renderVoxel() {
   const pitR = [10.2, 8.4, 6.6];               // cells, one radius per layer; the floor is the top of layer 3
   // what has been dug: [x0, x1, y0, y1, z0, z1] in blocks, y counted downward
   const dug = [
-    [PX, PX, 3, 13, ZC - 1, ZC - 1],           // shaft
+    [PX, PX, 3, 11, ZC - 1, ZC - 1],           // shaft, ending on the lowest floor
     [15, 21, 5, 7, ZC - 2, ZC - 1],            // homes
     [22, 22, 7, 7, ZC - 1, ZC - 1],
     [27, 33, 9, 11, ZC - 2, ZC - 1],           // farm
     [24, 26, 11, 11, ZC - 1, ZC - 1],
-    [17, 22, 11, 11, ZC - 1, ZC - 1], [16, 17, 12, 12, ZC - 1, ZC - 1], [13, 16, 13, 13, ZC - 2, ZC - 1],   // stepped tunnel going down
-    [12, 12, 12, 13, ZC - 2, ZC + 4], [10, 11, 12, 13, ZC + 1, ZC + 4],                                      // and out to a room on the side face
-    [24, 28, 13, 13, ZC - 1, ZC - 1], [29, 30, 14, 14, ZC - 1, ZC - 1], [31, 37, 14, 15, ZC - 2, ZC - 1],
   ];
   const isDug = (x, y, z) => dug.some(([a, b, c, d, e, f]) => x >= a && x <= b && y >= c && y <= d && z >= e && z <= f);
   const solid = (x, y, z) => {
@@ -612,14 +762,13 @@ export function renderVoxel() {
     return s;
   };
   const homes = lit(dug[1], 0xc2ab86, 0x8f6c46), farm = lit(dug[3], 0x55703f, 0x2f4c29);
-  for (const i of [2, 4, 5]) { const s = span(dug[i]); for (let x = s.x0 + 2; x < s.x1; x += 8) plane(1.6, 0.6, 0xffd494, x, s.y1 - 0.8, s.z0 + 0.1, false); }
+  for (const i of [2, 4]) { const s = span(dug[i]); for (let x = s.x0 + 2; x < s.x1; x += 8) plane(1.6, 0.6, 0xffd494, x, s.y1 - 0.8, s.z0 + 0.1, false); }
   const inRoom = (id, x, s, z, o = {}) => scene.add(U.building(id, x, s.y0 + 0.1, z, { maxH: 8.4, ...o }));
   inRoom('habitat', homes.x0 + 7, homes, front - 4.4); inRoom('habitat', homes.x0 + 19.5, homes, front - 4.4);
   inRoom('hydroponics', farm.x0 + 7, farm, front - 4.4); inRoom('hydroponics', farm.x0 + 17.5, farm, front - 4.4);
   for (let i = 0; i < 3; i++) { box(scene, farm.x0 + 24.8, farm.y0, front - 6.2 + i * 2.2, 3.4, 0.7, 1.5, 0x3f4a35); box(scene, farm.x0 + 24.8, farm.y0 + 0.7, front - 6.2 + i * 2.2, 3, 0.6, 1.2, 0x86d147, false); }
   [[homes.x0 + 13.2, homes, 2, 0xf2efe6], [homes.x0 + 25.4, homes, 2.5, 0xff9d3c], [homes.x0 + 1.8, homes, 1.5, 0x8fd0ff], [farm.x0 + 12.4, farm, 1.5, 0xf2efe6], [farm.x0 + 28.8, farm, 2.5, 0xff9d3c]]
     .forEach(([x, s, dz, c]) => scene.add(U.person(x, s.y0, front - dz, c, 1.9)));
-  [[19, 11, 0xff9d3c], [26, 13, 0xf2efe6], [34, 15, 0xff9d3c]].forEach(([x, y, c]) => { const p = at(x, y, ZC - 1); scene.add(U.person(p[0], p[1] - C / 2, p[2], c, 1.9)); });
 
   // surface: a few buildings, and the shaft head standing on the flat floor of the pit
   const put = (id, x, z, o = {}) => { const p = at(x, 0, z); scene.add(U.building(id, p[0], C / 2, p[2], { maxH: 11, lit: 0, scale: 1.2, ...o })); };
@@ -628,31 +777,28 @@ export function renderVoxel() {
   shaftHead(scene, at(PX, 0, 0)[0], floorY, front - 5.2, 0.9);
 
   // the lift in the shaft: two guide rails and a cage, so the head visibly leads down to the rooms
-  const sx = at(PX, 0, 0)[0], shaftEnd = -13 * C - C / 2;
+  const sx = at(PX, 0, 0)[0], shaftEnd = -11 * C - C / 2;
   for (const dx of [-1.35, 1.35]) rod(scene, [sx + dx, floorY, front - 2.2], [sx + dx, shaftEnd, front - 2.2], 0.5, 0xf0c33c);
   box(scene, sx, -30, front - 2.2, 3.2, 4, 3.2, 0xc89622);
 
-  // the block selection being dug: east of the farm, standing a little proud of the cut face
-  const g = span([34, 37, 9, 11, ZC - 2, ZC - 1]);
-  const gz = front + 3.2;
-  const ghost = new THREE.Mesh(new THREE.BoxGeometry(g.x1 - g.x0, g.y1 - g.y0, 3), new THREE.MeshBasicMaterial({ color: 0x2aa8ff, transparent: true, opacity: 0.55, depthWrite: false }));
-  ghost.position.set((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2, gz - 1.5); scene.add(ghost);
-  for (let x = g.x0; x <= g.x1 + 0.1; x += C) { rod(scene, [x, g.y0, gz], [x, g.y1, gz], 0.4, 0xd6f2ff); rod(scene, [x, g.y1, gz], [x, g.y1, front], 0.4, 0xd6f2ff); }
-  for (let y = g.y0; y <= g.y1 + 0.1; y += C) rod(scene, [g.x0, y, gz], [g.x1, y, gz], 0.4, 0xd6f2ff);
-  rod(scene, [g.x0, g.y1, front], [g.x1, g.y1, front], 0.4, 0xd6f2ff);
+  // the block selection being dug: 4 wide, 3 high and 2 deep, in uncut rock one block east of the farm,
+  // drawn through the face of the cut so that both blocks of depth show
+  const g = span([35, 38, 9, 11, ZC - 2, ZC - 1]);
+  const gz = g.z1 + 0.2;
+  const ghost = new THREE.Mesh(new THREE.BoxGeometry(g.x1 - g.x0, g.y1 - g.y0, gz - g.z0), new THREE.MeshBasicMaterial({ color: 0x2aa8ff, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false }));
+  ghost.position.set((g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2, (g.z0 + gz) / 2); ghost.renderOrder = 10; scene.add(ghost);
+  const wire = (a, b) => { const m = rod(scene, a, b, 0.45, 0xd6f2ff, 0.999); m.material.depthTest = false; m.renderOrder = 11; };
+  for (let x = g.x0; x <= g.x1 + 0.1; x += C) { wire([x, g.y0, gz], [x, g.y1, gz]); wire([x, g.y1, gz], [x, g.y1, g.z0]); }
+  for (let y = g.y0; y <= g.y1 + 0.1; y += C) { wire([g.x0, y, gz], [g.x1, y, gz]); wire([g.x1, y, gz], [g.x1, y, g.z0]); }
+  for (const z of [g.z0 + C, g.z0]) { wire([g.x0, g.y1, z], [g.x1, g.y1, z]); wire([g.x1, g.y0, z], [g.x1, g.y1, z]); }
 
   U.keyLights(scene, { sun: 1.9, hemi: 0.95 });
   for (const [s, c] of [[homes, 0xffc070], [farm, 0x9dff6a]]) { const l = new THREE.PointLight(c, 90, 17, 1.4); l.position.set((s.x0 + s.x1) / 2, s.y1 - 2, front - 4); scene.add(l); }
   U.orbit(cam, [6, -28, 4], 560, 25, Math.PI / 2 - 0.5);
-  const slice = 32;
-  {
-    const x0 = at(0, 0, 0)[0] - 2.3, x1 = at(NX - 1, 0, 0)[0] + 2.3, z1 = at(0, 0, NZ - 1)[2] + 2.3, xc = at(XC, 0, 0)[0] - 1.7;
-    for (const [a, b] of [[[x0, z1], [xc, z1]], [[xc, z1], [xc, front + 0.3]], [[xc, front + 0.3], [x1, front + 0.3]]]) dashed(scene, [a[0], -slice, a[1]], [b[0], -slice, b[1]], 0.45, 0x8fdcff, 3, 2.4);
-  }
   // every corner of the block that is left after the cut, top and bottom
   const X0 = at(0, 0, 0)[0] - 2, X1 = at(NX - 1, 0, 0)[0] + 2, Z0 = at(0, 0, 0)[2] - 2, Z1 = at(0, 0, NZ - 1)[2] + 2, Xc = at(XC, 0, 0)[0] - 2;
   const pts = []; for (const y of [C / 2, -NY * C + C / 2]) for (const [x, z] of [[X0, Z0], [X1, Z0], [X1, front], [Xc, front], [Xc, Z1], [X0, Z1]]) pts.push([x, y, z]);
-  fit(cam, pts, [22, 72, 1404, 830]);
+  fit(cam, pts, [60, 72, 1540, 830]);
   r.render(scene, cam);
 
   ov().innerHTML = '';
@@ -662,19 +808,6 @@ export function renderVoxel() {
   tag(cam, [farm.x0 + 10, farm.y0, front], 'FARM', -30);
   tag(cam, [(g.x0 + g.x1) / 2 + 2, g.y1, gz], 'DIG 4 × 3 × 2 = 24 blocks<small>60◆ · about 2 min · roof OK</small>', 104, '#8fdcff', 20);
   cursor(...scr(cam, [g.x1 - 1.5, g.y0 + 2.5, gz]));
-  const [lx, ly] = scr(cam, [at(0, 0, 0)[0] - 2, -slice, at(0, 0, NZ - 1)[2] + 2]);
-  el('txt', `right:${innerWidth - lx + 8}px;top:${ly - 15}px;font-size:21px;font-weight:700;color:#8fdcff`, `${slice} m`);
-  // slice-depth slider: the dashed line on the block is the level it has chosen
-  const s = panel('', 1426, 232, 'width:160px;height:440px;padding:10px 0');
-  const yOf = (d) => 92 + d / 60 * 300;
-  s.innerHTML = `<svg width="158" height="420" viewBox="0 0 150 420" style="display:block;font-family:'Segoe UI',system-ui,sans-serif">
-    <text x="75" y="24" fill="#e9edf2" font-size="21" font-weight="700" text-anchor="middle">SLICE DEPTH</text>
-    <text x="75" y="56" fill="#8fdcff" font-size="24" font-weight="700" text-anchor="middle">${slice} m</text>
-    <rect x="58" y="${yOf(0)}" width="12" height="300" fill="#14161a" stroke="#666e7c"/>
-    <rect x="58" y="${yOf(0)}" width="12" height="${yOf(slice) - yOf(0)}" fill="#45b4ff" opacity=".55"/>
-    ${[0, 20, 40, 60].map((d) => `<line x1="70" x2="82" y1="${yOf(d)}" y2="${yOf(d)}" stroke="#aeb8c6" stroke-width="2"/><text x="88" y="${yOf(d) + 6}" fill="#c2cbd7" font-size="20">${d} m</text>`).join('')}
-    <rect x="36" y="${yOf(slice) - 9}" width="56" height="18" rx="3" fill="#f2f2ee" stroke="#14161a"/>
-  </svg>`;
-  bar([['DIG BLOCKS', true], ['PROP', false], ['FILL', false]], 800, 846);
+  bar([['DIG BLOCKS', true], ['ROOF SUPPORT', false], ['FILL', false]], 800, 846);
   return true;
 }
