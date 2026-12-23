@@ -66,7 +66,7 @@ const screen = {
       ['Show a resource only once it matters', 'A robot game would show 6 resources at the start instead of 10, research data included', 'No'],
       ['Say “research is waiting for data”', 'Names the real wait, with the time to the next unlock', 'No'],
     ]),
-    p('**One fault to fix soon:** at the south pole, one smelter on plain ground makes slightly less oxygen than seven people breathe. In two of three crewed games there the scripted player did not catch up and everyone died. It is a weak player, so I will check this before changing numbers. This is today’s game, not the new design; it goes in step 2.'),
+    p('**One fault in today’s game: a south pole crew can run out of oxygen.** The first smelter comes with one digger, and then makes only 40 to 55% of what seven people breathe, so the starting tank empties in under half an hour at normal speed. A second digger gets it close to even, never better: there is nothing spare for an eighth person. I measured this on three maps, with power to spare. The fix is in step 2.'),
     pick('do the names and warnings first, then the new panel, then faster labs and earlier parts. Keep all the resources.'),
   ],
 };
