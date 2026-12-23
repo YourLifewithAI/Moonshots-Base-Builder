@@ -664,16 +664,16 @@ pit rebuilds in about 40 ms.
 
 | Part | Look |
 |---|---|
-| Benches | the cut is split on the odd metres of depth (1, 3, 5 …, the mid-wall of each 2 m bench step) and coloured flat by band: **ochre `#c9a06a`** for odd bands, **dark ochre `#a7833f`** for even ones, band 0 keeping the ground's colour. The two are 32/255 of luminance apart and survive the ground's two steps and its 0.014 posterising by day and at night |
-| Floor | `#8f7a5a`: the pit's flat floor triangles. It is close to the mare's ground by design (20/255 apart) and sits inside ochre walls |
+| Benches | the cut is split on the odd metres of depth (1, 3, 5 …, the mid-wall of each 2 m bench step) and coloured flat by band: **ochre `#c9a06a`** for odd bands, **dark ochre `#a7833f`** for even ones, band 0 keeping the ground's colour. The two are 32/255 of luminance apart at full tone and survive the ground's two steps and its 0.014 posterising by day and at night. Each bench below the first is drawn 5% darker (`PIT.shade.perBench`), never under 75% of its tone, so a deep pit reads deep |
+| Floor | `#8f7a5a`, darkened by the pit's depth: the pit's flat floor triangles. The floor is the darkest part of the cut and is clearly darker than the plain: 70% of the tone less 1.5% a metre of depth, never under 45% (`PIT.shade`; `floorShade`). Baked into the vertex colours, so safe mode shows it too |
 | Contours | an ink ribbon `PIT.benchBand` 0.25 m wide, `PIT.contourLift` 0.05 m proud of the face, along every cut, in `#3a2c1a`: one ring per bench, so the ribbons' levels number the benches. The width is a world constant: about 3.7 px at the home zoom, under 1 px at 830 m, where the palette carries the bench |
 | Ramp | a causeway the sim leaves standing (1:4, `rampHalfW` 4.5 m either side of its line), drawn as a lighter tread `#dcc48e` edged in contour ink, carrying an arrow (`#141618`, a shaft and a head at most 14 m long, lifted 0.07 m) pointing down the ramp; a tread under 4.5 m has none |
 | Heap | `#6f665c`, outlined in `#2b2722` where it is 0.5 m high (`heapFootH`) and cross-hatched in `#43392f` every 3.6 m along the world diagonals (`hatchM`, `hatchW` 0.13), continuous across triangles and chunks; graded spoil is plain ground again |
 | Rim | in the deposit highlight, `drapedLine(…, 'rim')` along the real cut contour (the outermost point of the first bench's line, 96 rays), white; its heap's outline is the real foot, dashed. The circle is the fallback when the grid holds no cut there |
 
 The cut differs from the ground it was cut from by at least 40/255 in one
-channel for nine samples in ten (measured: the 10th percentile 48, the median
-72; the floor is the exception).
+channel for nine samples in ten (measured on a 5 m pit on the mare: the 10th
+percentile 50, the median 72).
 
 **End states** (`PitMarks`, always on, whatever is selected). A pit in state
 `exhausted`, `boxed` or `reclaimed` carries a dashed ring 3.5 m outside its

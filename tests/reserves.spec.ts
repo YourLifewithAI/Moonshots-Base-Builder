@@ -342,9 +342,23 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
     const reopened = H.pit(key);
     const qRock = g.targetGrade(hub, key);
     const res = g.getReserves(d.id);
+    // part way into bedrock: the floor not yet cut (flat, still at its old depth) is still drawn as floor
+    for (let i = 0; i < 20 && H.pit(key).cutM3 < p.cutM3 + 400; i++) H.dig(d.x, d.z, 300, 1);
+    g.stepFrame(0.5);
+    const old = Math.round(p.deep * 10);
+    const depth = (ix: number, iz: number) => -g.terrainSample(ix, iz).delta;
+    const light: number[] = [];
+    const cx = Math.round((p.cx + 512) / 4), cz = Math.round((p.cz + 512) / 4), n = Math.ceil(p.R / 4);
+    for (let ix = cx - n; ix <= cx + n; ix++) for (let iz = cz - n; iz <= cz + n; iz++) {
+      if (![-1, 0, 1].every((i) => [-1, 0, 1].every((j) => depth(ix + i, iz + j) === old))) continue;
+      const c = g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!;
+      light.push(0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]);
+    }
+    light.sort((a, b) => a - b);
+    const midRock = { n: light.length, lightest: light[light.length - 1], floor: g.getPitLook().floor };
     for (let i = 0; i < 40 && H.pit(key).rockR !== undefined; i++) H.dig(d.x, d.z, 400, 2);
     g.advanceGameSeconds(1);
-    return { p, qSpent, reopened, qRock, res, done: H.pit(key), alerts: H.alerts(), centre: res.truth.centre };
+    return { p, qSpent, reopened, qRock, res, midRock, done: H.pit(key), alerts: H.alerts(), centre: res.truth.centre };
   });
   expect(a.p.spent).toBe(true);
   // dug out: a smelter would dig it on at plain grade
@@ -354,6 +368,9 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
   expect(a.reopened.rockR).toBeCloseTo(a.p.R, 6);
   expect(a.reopened.rockTo).toBe(2);
   expect(a.res.bedrock).toBe(true);
+  // never the lighter tone of a bench (the floor tone is about 0.13 in linear light, the darkest bench about 0.2)
+  expect(a.midRock.n).toBeGreaterThan(0);
+  expect(a.midRock.lightest).toBeLessThan(0.16);
   expect(a.qRock).toBeGreaterThan(0.62 * 0.8 - 1e-9);
   expect(a.qRock).toBeLessThan(a.centre * 0.8 + 1e-9);
   expect(a.alerts.some((t: string) => /^DEEPER BENCHES — high-Ti basalt #\d reopens: .* at ×0\.3 dig \(Deep Sounding Network\)$/.test(t))).toBe(true);

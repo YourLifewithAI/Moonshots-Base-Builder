@@ -625,13 +625,73 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
     expect(r.n).toBeGreaterThan(20);
     // the drawn ground is the carved ground (the pit's ink and cuts sit off the grid: the probe skips them)
     expect(r.err.vertex).toBeLessThan(0.01);
-    // the cut's palette (ochre benches, the floor): 40/255 in a channel from the ground it was cut from,
-    // for nine samples in ten (the flat floor, a tone closer to the ground, is the tenth) and the median
+    // the cut's palette (ochre benches, the floor, each darkened by its depth): 40/255 in a channel from
+    // the ground it was cut from, for nine samples in ten and the median
     expect(r.median).toBeGreaterThanOrEqual(40);
     expect(r.low).toBeGreaterThanOrEqual(40);
     expect(r.cells).toBeGreaterThan(20);
     expect(r.rocks).toBe(0);
     await page.screenshot({ path: 'test-results/pits-cel.png' });
+  });
+
+  test('depth shows: the floor is drawn darker than its tone and than the plain, and deeper is darker', async ({ page }) => {
+    test.setTimeout(240_000);
+    await start(page);
+    const r = await page.evaluate(async () => {
+      const g = window.__game;
+      const L = await import('/src/terrain/pitLook.ts');
+      const lum = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+      const srgb = (c: number) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+      const x = -60, z = 20;
+      // the plain ground's brightness round the dig, before it
+      let sum = 0, n = 0;
+      for (let dx = -40; dx <= 40; dx += 8) for (let dz = -40; dz <= 40; dz += 8) {
+        const c = g.terrainColorAt(x + dx, z + dz);
+        if (c) { sum += lum(c.map(srgb)); n++; }
+      }
+      P.dig(x, z, 5000, 12);
+      g.stepFrame(0.5);
+      const look = g.getPitLook();
+      // the colours actually in the mesh: samples at the floor's depth, and samples in bench 2 (3–5 m)
+      const at = (ix: number, iz: number) => {
+        const c = g.terrainColorAt(ix * 4 - 512, iz * 4 - 512);
+        return c ? lum(c.map(srgb)) : null;
+      };
+      const dm = (ix: number, iz: number) => -g.terrainSample(ix, iz).delta;
+      const cx = Math.round((x + 512) / 4), cz = Math.round((z + 512) / 4);
+      let deepest = 0;
+      for (let ix = cx - 15; ix <= cx + 15; ix++) for (let iz = cz - 15; iz <= cz + 15; iz++) deepest = Math.max(deepest, dm(ix, iz));
+      const floorAt: number[] = [], bench2: number[] = [];
+      for (let ix = cx - 15; ix <= cx + 15; ix++) for (let iz = cz - 15; iz <= cz + 15; iz++) {
+        const d = dm(ix, iz), c = at(ix, iz);
+        if (c === null) continue;
+        // (a floor sample on the edge takes a slope's lighter colour: the darkest of them is the floor's own)
+        if (d === deepest) floorAt.push(c);
+        else if (d > 31 && d < 49 && d < deepest) bench2.push(c);
+      }
+      const median = (a: number[]) => a.sort((p, q) => p - q)[Math.floor(a.length / 2)];
+      return {
+        plain: sum / n, floor: lum(look.floorDrawn), tone: lum(look.palette.floor), dark: lum(look.palette.dark),
+        floorMesh: Math.min(...floorAt), floorN: floorAt.length, bench2: median(bench2), bench2N: bench2.length,
+        benches: [1, 2, 3, 4, 5, 6, 8, 12].map((b) => L.benchShade(b)),
+        floors: [1, 3, 5, 9, 15, 21, 40].map((d) => L.floorShade(d)),
+      };
+    });
+    expect(r.floor).toBeLessThan(0.9 * r.tone);
+    expect(r.floor).toBeLessThan(0.9 * r.plain);
+    // what the mesh holds: the floor at the reported tone, the second bench a shade under its palette tone
+    expect(r.floorN).toBeGreaterThan(0);
+    expect(Math.abs(r.floorMesh - r.floor)).toBeLessThan(1.5);
+    expect(r.bench2N).toBeGreaterThan(0);
+    expect(r.bench2).toBeLessThan(r.dark - 1);
+    // the first bench wears its whole tone; no bench or floor is ever drawn brighter than a shallower one
+    expect(r.benches[0]).toBe(1);
+    expect(r.benches[2]).toBeLessThan(r.benches[1]);
+    expect(r.floors[3]).toBeLessThan(r.floors[1]);
+    for (const list of [r.benches, r.floors]) for (let i = 1; i < list.length; i++) expect(list[i]).toBeLessThanOrEqual(list[i - 1]);
+    // never black: the cut stays readable however deep
+    expect(r.benches.at(-1)).toBeGreaterThanOrEqual(0.75);
+    expect(r.floors.at(-1)).toBeGreaterThanOrEqual(0.45);
   });
 
   test('the pit look is baked into the chunks: a contour ring a bench, a tread and arrow on the ramp, a hatched heap, no draw call more', async ({ page }) => {

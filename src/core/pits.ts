@@ -680,7 +680,7 @@ function virtualRefusal(s: GameState, gx0: number, gz0: number, gx1: number, gz1
 function syncPitLooks(s: GameState, hf: Heightfield) {
   setPitLooks(hf, (s.pits ?? []).filter((p) => p.anchor >= 0 && p.state !== 'reclaimed').map((p) => ({
     id: p.id, cx: p.cx, cz: p.cz, R: p.R, ox: p.ox, oz: p.oz, ux: p.ux, uz: p.uz, A: p.A,
-    floor: floorDepth(s, p), deep: p.deep,
+    floor: floorDepth(s, p), loose: looseLayer(s, p), deep: p.deep,
   })));
 }
 

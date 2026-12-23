@@ -332,6 +332,10 @@ export const PIT = {
    *  and `benchBand`, the width of a bench's ink contour, m (baked into the chunk: about
    *  3 px at the home zoom, under 1 px far out, where the palette carries the bench) */
   cutBright: 1, heapBright: 1, benchBand: 0.25,
+  /** depth shows: each bench below the first is drawn `perBench` darker (never under `benchMin`
+   *  of its tone: the cut must still stand out from the ground), and the floor starts at
+   *  `floorTop` of its tone and darkens `floorPerM` a metre of depth, to `floorMin` */
+  shade: { perBench: 0.05, benchMin: 0.75, floorTop: 0.7, floorPerM: 0.015, floorMin: 0.45 },
   /** the contour, the ramp's arrow and the hatch sit this far above the ground, m */
   contourLift: 0.05, arrowLift: 0.07,
   /** the ink of the contours and the tread's edges (the cut's own dark), of the arrow, of the heap's foot */

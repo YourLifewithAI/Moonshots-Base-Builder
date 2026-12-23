@@ -12,11 +12,15 @@
  *    in one bench band and wears one flat colour. The bands alternate ochre and
  *    dark ochre from the rim in (band `i` covers `2i − 1 … 2i + 1` m, i.e.
  *    `floor(depth / PIT.bench + 0.5)`, the bench index of carve `bench()`); the
- *    floor, the flat triangles at the pit's floor depth, has its own tone. The
+ *    floor, the flat triangles at the pit's floor depth, has its own tone. Depth
+ *    shows: each bench down is a little darker, and the floor darker again, the
+ *    deeper the pit (`PIT.shade`; `benchShade`, `floorShade`). It is baked into
+ *    the vertex colours, so every way of drawing the ground shows it. The
  *    cel ground program (world/celSurface.ts) quantises the light to two steps
  *    and posterises brightness in linear steps of 0.014: the palette's tones
- *    are at least ten steps apart in luminance, so benches stay distinct
- *    through both.
+ *    are at least ten steps apart in luminance, and the drawn tones of
+ *    neighbouring benches at least seven after shading, so benches stay
+ *    distinct through both.
  *  - **Contours.** Where a triangle is split, a ribbon `PIT.benchBand` wide
  *    (0.25 m) is laid along the cut, `PIT.contourLift` (0.05 m) proud of the
  *    face, in the cut's own dark: one ring per bench, so the ribbons' levels
@@ -68,6 +72,14 @@ export const PALETTE = {
 /** the bench index of a depth (m): 0 the ground's own, 1 the first bench … */
 export const benchOf = (depth: number): number => (depth < 1 - EPS ? 0 : Math.floor(depth / PIT.bench + 0.5 + EPS));
 
+/** how much of its tone bench `band` (1, the first) wears: less the further down, never under `benchMin` */
+export const benchShade = (band: number): number => Math.max(PIT.shade.benchMin, 1 - PIT.shade.perBench * Math.max(0, band - 1));
+
+/** how much of its tone a pit floor `depth` m down wears: always darker than the benches' top, and more so deeper */
+export const floorShade = (depth: number): number => Math.max(PIT.shade.floorMin, PIT.shade.floorTop - PIT.shade.floorPerM * depth);
+
+const shaded = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
+
 // ───────────────────────────── what core/pits.ts tells the look ─────────────────────────────
 
 /** A pit as the look needs it: its ramp and its floor. */
@@ -79,6 +91,8 @@ export interface PitLook {
   ox: number; oz: number; ux: number; uz: number; A: number;
   /** the floor's depth, m below the ground, and the deepest sample so far */
   floor: number; deep: number;
+  /** the loose layer's depth: the floor before any bedrock benches */
+  loose: number;
 }
 
 const looks = new WeakMap<Heightfield, readonly PitLook[]>();
@@ -210,6 +224,8 @@ interface ChunkLook {
   ochre: number; dark: number; floor: number; tread: number; heap: number;
   /** triangles drawn now */
   tris: number;
+  /** the brightest floor tone written (linear), null where the chunk has no floor */
+  floorTone: Rgb | null;
 }
 
 const stats = new WeakMap<Heightfield, Map<number, ChunkLook>>();
@@ -224,8 +240,10 @@ function chunkStats(hf: Heightfield): Map<number, ChunkLook> {
 export function lookInfo(hf: Heightfield) {
   const levels = new Set<number>();
   const sum = { chunks: 0, contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, tread: 0, heap: 0, tris: 0 };
+  let floorTone: Rgb | null = null;
   for (const c of chunkStats(hf).values()) {
     sum.chunks++;
+    if (c.floorTone && (!floorTone || c.floorTone[1] > floorTone[1])) floorTone = c.floorTone;
     for (const l of c.levels) levels.add(l);
     sum.contour += c.contour; sum.edge += c.edge; sum.foot += c.foot; sum.hatch += c.hatch; sum.arrow += c.arrow;
     sum.ochre += c.ochre; sum.dark += c.dark; sum.floor += c.floor; sum.tread += c.tread; sum.heap += c.heap; sum.tris += c.tris;
@@ -234,6 +252,8 @@ export function lookInfo(hf: Heightfield) {
     .toArray().map((v) => Math.round(v * 255)) as [number, number, number];
   return {
     ...sum, levels: [...levels].sort((a, b) => a - b),
+    /** the brightest pit floor as drawn (sRGB 0–255), after its depth's darkening */
+    floorDrawn: floorTone ? srgb(floorTone) : null,
     palette: {
       ochre: srgb(PALETTE.ochre), dark: srgb(PALETTE.dark), floor: srgb(PALETTE.floor), tread: srgb(PALETTE.tread),
       heap: srgb(PALETTE.heap), hatch: srgb(PALETTE.hatch), contour: srgb(PALETTE.contour), arrow: srgb(PALETTE.arrow),
@@ -320,7 +340,7 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
   const P = pos.array as Float32Array, C = col.array as Float32Array, Nm = nrm.array as Float32Array;
   const pits = pitLooks(hf);
   const arrows = new Map<PitLook, Half[][]>();
-  const stat: ChunkLook = { levels: [], contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, tread: 0, heap: 0, tris: 0 };
+  const stat: ChunkLook = { levels: [], contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, tread: 0, heap: 0, tris: 0, floorTone: null };
   const seen = new Set<number>();
   const ground = new Buf(), decal = new Buf();
   const halfW = PIT.benchBand / 2;
@@ -366,21 +386,27 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
   };
 
   /** the cut's bands: a piece split on every odd metre it spans, each part flat in its band's tone; the ground's own (band 0) is returned */
-  const bands = (poly: V[], n: readonly number[], floor: number): V[][] => {
+  const bands = (poly: V[], n: readonly number[], own: PitLook | null): V[][] => {
+    const floor = own?.floor ?? 0, loose = own?.loose ?? 0;
     const rest: V[][] = [];
     let cur = poly;
     let dmin = Infinity, dmax = -Infinity;
     for (const v of cur) { dmin = Math.min(dmin, v.d); dmax = Math.max(dmax, v.d); }
     const settle = (piece: V[]) => {
       if (!valid(piece)) return;
-      let mean = 0, lo = Infinity;
-      for (const v of piece) { mean += v.d / piece.length; lo = Math.min(lo, v.d); }
+      let mean = 0, lo = Infinity, hi = -Infinity;
+      for (const v of piece) { mean += v.d / piece.length; lo = Math.min(lo, v.d); hi = Math.max(hi, v.d); }
       const band = benchOf(mean);
       if (band <= 0) { rest.push(piece); return; }
       let c: Rgb;
-      if (floor > 0 && lo >= floor - 0.05) { c = PALETTE.floor; stat.floor++; }
-      else if (band % 2 === 1) { c = PALETTE.ochre; stat.ochre++; }
-      else { c = PALETTE.dark; stat.dark++; }
+      // the floor: the cut at its floor depth, and the flat that bedrock benches have not yet taken of the floor before them
+      const atFloor = floor > 0 && lo >= floor - 0.05;
+      if (atFloor || (loose > 0 && loose < floor && hi - lo <= 0.05 && lo >= loose - 0.05)) {
+        c = shaded(PALETTE.floor, floorShade(atFloor ? floor : mean));
+        stat.floor++;
+        if (!stat.floorTone || c[1] > stat.floorTone[1]) stat.floorTone = c;
+      } else if (band % 2 === 1) { c = shaded(PALETTE.ochre, benchShade(band)); stat.ochre++; }
+      else { c = shaded(PALETTE.dark, benchShade(band)); stat.dark++; }
       emit(ground, piece, c, n);
     };
     // the levels 1, 3, 5 … strictly above the lowest corner, up to (and with) the highest
@@ -515,7 +541,7 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
             const s = strip(poly, n, own);
             if (s) pieces = s;
           }
-          for (const pc of pieces) for (const rest of bands(pc, n, own?.floor ?? 0)) leave.push(rest);
+          for (const pc of pieces) for (const rest of bands(pc, n, own)) leave.push(rest);
         }
         for (const rest of leave) {
           if (heapy) heap(rest, n);
