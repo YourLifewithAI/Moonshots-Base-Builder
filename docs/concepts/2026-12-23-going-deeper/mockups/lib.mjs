@@ -13,7 +13,7 @@ const { createServer } = await import(pathToFileURL(REPO + '/node_modules/vite/d
 export async function boot({ port = 5199, width = 1600, height = 900, dsf = 1 } = {}) {
   const server = await createServer({
     root: REPO, configFile: REPO + '/vite.config.ts', logLevel: 'error',
-    server: { port, strictPort: true, host: '127.0.0.1', fs: { allow: [REPO, HERE] } },
+    server: { port, strictPort: true, host: '127.0.0.1', hmr: false, watch: null, fs: { allow: [REPO, HERE] } },
   });
   await server.listen();
   const browser = await chromium.launch({

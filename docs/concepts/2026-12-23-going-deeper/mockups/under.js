@@ -204,14 +204,18 @@ function known(g, x, z) {
 export const cellX = (x) => (x - W / 2) * C;
 export const cellZ = (z) => (z - D / 2) * C;
 
-/** Build the rock, floors, walls and ink lines of a level into `scene`. */
-export function buildLevel(scene, g, { y = 0, wall = WALL, fog = true, clip = null, under = 0 } = {}) {
+/** Build the rock, floors, walls and ink lines of a level into `scene`.
+ *  `floorColors` overrides FLOOR entries. `cavity` ({x0, z0, x1, z1} in cells) leaves that block's 'V'
+ *  and rock cells for naturalVoid() to draw. */
+export function buildLevel(scene, g, { y = 0, wall = WALL, fog = true, clip = null, under = 0, floorColors = null, cavity = null } = {}) {
   const tops = new Soup(), walls = new Soup(), floors = new Soup(), ink = [];
+  const paint = floorColors ? { ...FLOOR, ...floorColors } : FLOOR;
   const inside = (x, z) => x >= 0 && z >= 0 && x < W && z < D && (!clip || clip(x, z));
   const rockish = (ch) => ch === '#' || ch === 'o' || ch === 'g' || ch === 'p' || ch === 'G';
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     if (!inside(x, z)) continue;
     const ch = g[z][x];
+    if (cavity && (ch === 'V' || ch === '#') && x >= cavity.x0 && x <= cavity.x1 && z >= cavity.z0 && z <= cavity.z1) continue;
     const x0 = cellX(x), x1 = x0 + C, z0 = cellZ(z), z1 = z0 + C;
     const k = 0.9 + 0.2 * hash(x, z, 9);
     if (rockish(ch)) {
@@ -230,7 +234,7 @@ export function buildLevel(scene, g, { y = 0, wall = WALL, fog = true, clip = nu
         tops.quad([fx, y + wall + 0.03, fz], [fx, y + wall + 0.03, fz + s], [fx + s, y + wall + 0.03, fz + s], [fx + s, y + wall + 0.03, fz], col(ch === 'o' ? 0xf0a040 : 0xd8c27a), [0, 1, 0]);
       }
     } else {
-      const c = col(FLOOR[ch] ?? 0x6f747d, ch === 'V' ? 0.75 + 0.5 * hash(x, z, 3) : 0.95 + 0.1 * hash(x, z, 3));
+      const c = col(paint[ch] ?? 0x6f747d, ch === 'V' ? 0.75 + 0.5 * hash(x, z, 3) : 0.95 + 0.1 * hash(x, z, 3));
       floors.quad([x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0], c, [0, 1, 0]);
       // a lining joint per cell in made rooms and drifts
       if (ch !== 'V') ink.push(x0, y + 0.04, z0, x1, y + 0.04, z0, x0, y + 0.04, z0, x0, y + 0.04, z1);
@@ -263,7 +267,7 @@ export function buildLevel(scene, g, { y = 0, wall = WALL, fog = true, clip = nu
 }
 
 /** Rooms, machines, people and lamps on a level. */
-export function furnish(scene, g, { y = 0, lights = true, people = true, k = 1 } = {}) {
+export function furnish(scene, g, { y = 0, lights = true, people = true, k = 1, hallLight = 0x5fb4ff, voidPeople = true } = {}) {
   const put = (id, x, z, o = {}) => scene.add(building(id, cellX(x), y, cellZ(z), { maxH: 8.5 * k, ...o }));
   // habitats and a lab
   put('habitat', 9.5, 10); put('habitat', 12.5, 10);
@@ -313,12 +317,12 @@ export function furnish(scene, g, { y = 0, lights = true, people = true, k = 1 }
   if (lights) {
     const L = (x, z, color, intensity, dist) => { const l = new THREE.PointLight(color, intensity, dist, 1.3); l.position.set(cellX(x), y + 14, cellZ(z)); scene.add(l); };
     L(11, 10.5, 0xffc682, 160 * k, 34); L(18, 10.5, 0xffd9a8, 140 * k, 32); L(10.5, 20, 0x9dff6a, 150 * k, 36);
-    L(28.4, 10.4, 0x5fb4ff, 230 * k, 44); L(28, 21, 0xd8c4ff, 170 * k, 42); L(18, 19.5, 0xffc682, 140 * k, 30);
+    L(28.4, 10.4, hallLight, 230 * k, 44); L(28, 21, 0xd8c4ff, 170 * k, 42); L(18, 19.5, 0xffc682, 140 * k, 30);
     L(18, 4.5, 0xffd9a8, 90 * k, 28); L(23, 15, 0xffd070, 110 * k, 28); L(39, 5, 0xffa040, 150 * k, 30); L(3, 15, 0x6f8cff, 90 * k, 34);
   }
   if (people) {
     const ppl = [[9, 11.6], [10.4, 11.4], [13, 12.2], [16.5, 12.1], [17.8, 14.6], [12, 14.7], [13, 19], [8, 22], [21.6, 15], [23.4, 20], [16, 18.6], [19.4, 21.4], [28, 14.5], [36.4, 4.6], [3.4, 16.4], [4.4, 14.4]];
-    ppl.forEach(([x, z], i) => scene.add(person(cellX(x), y, cellZ(z), [0xf2efe6, 0xff9d3c, 0x8fd0ff, 0xf2efe6][i % 4])));
+    ppl.forEach(([x, z], i) => (voidPeople || x >= 7) && scene.add(person(cellX(x), y, cellZ(z), [0xf2efe6, 0xff9d3c, 0x8fd0ff, 0xf2efe6][i % 4])));
   }
 }
 
@@ -329,57 +333,300 @@ export function keyLights(scene, { sun = 1.5, hemi = 0.75 } = {}) {
   celLight(dir);
 }
 
+/* ── The natural void: an irregular cavity off the main drift, behind a shut bulkhead ── */
+
+/** The block of cells the cavity is drawn in, and its outline in cells. It starts and ends at the two
+ *  jambs of the doorway in the drift's north side, so the last edge back to the first is the door. */
+const VOID_BLOCK = { x0: 0, z0: 4, x1: 6, z1: 13 };
+const VOID_RIM = [[3, 14], [2.9, 13.1], [1.9, 12.7], [1.0, 11.7], [1.4, 10.6], [0.5, 9.5], [1.0, 8.2], [0.6, 7.0], [1.6, 6.2], [2.8, 6.5], [3.6, 5.4], [4.7, 5.9], [5.1, 6.8], [6.4, 7.5], [6.0, 8.7], [6.7, 9.8], [6.1, 10.9], [6.5, 11.9], [5.5, 12.4], [5.1, 13.1], [5, 14]];
+const VOID_MID = [3.5, 9.4];
+
+/** Level 1 as these two pictures show it: levelPlan() with the drift run on to the west and the void
+ *  opening off its north side, so that the shut door faces the camera. */
+function withVoid() {
+  const g = levelPlan();
+  for (let z = 9; z <= 21; z++) for (let x = 0; x <= 7; x++) if (g[z][x] === 'V') g[z][x] = '#';
+  for (let x = 3; x <= 7; x++) g[14][x] = g[15][x] = '.';
+  const inRim = (px, pz) => VOID_RIM.reduce((hit, [ax, az], i) => {
+    const [bx, bz] = VOID_RIM[(i + 1) % VOID_RIM.length];
+    return (az > pz) !== (bz > pz) && px < ax + (pz - az) / (bz - az) * (bx - ax) ? !hit : hit;
+  }, false);
+  for (let z = VOID_BLOCK.z0; z <= VOID_BLOCK.z1; z++) for (let x = VOID_BLOCK.x0; x <= VOID_BLOCK.x1; x++) if (inRim(x + 0.5, z + 0.5)) g[z][x] = 'V';
+  g[13][3] = g[13][4] = 'V';
+  return g;
+}
+
+function voidOutline() {
+  const out = [];
+  VOID_RIM.forEach(([x, z], i) => {
+    out.push([cellX(x), cellZ(z)]);
+    const next = VOID_RIM[i + 1];
+    if (!next) return;
+    const dx = next[0] - x, dz = next[1] - z, len = Math.hypot(dx, dz), j = (hash(i, 41) - 0.5) * 0.42;
+    out.push([cellX(x + dx / 2 - dz / len * j), cellZ(z + dz / 2 + dx / len * j)]);
+  });
+  return out;
+}
+
+function naturalVoid(scene, g, { y = 0, wall = WALL } = {}) {
+  const P = voidOutline(), B = VOID_BLOCK;
+  const X0 = cellX(B.x0), X1 = cellX(B.x1 + 1), Z0 = cellZ(B.z0), Z1 = cellZ(B.z1 + 1);
+  const mid = [cellX(VOID_MID[0]), cellZ(VOID_MID[1])];
+
+  // the rock around it: the same cell tops as the rest of the level, with the cavity cut out by a mask
+  const cv = document.createElement('canvas'); cv.width = 64 * (B.x1 - B.x0 + 1); cv.height = 64 * (B.z1 - B.z0 + 1);
+  const c2 = cv.getContext('2d');
+  c2.fillStyle = '#fff'; c2.fillRect(0, 0, cv.width, cv.height);
+  c2.fillStyle = '#000'; c2.beginPath();
+  P.forEach(([x, z], i) => c2[i ? 'lineTo' : 'moveTo']((x - X0) / (X1 - X0) * cv.width, (z - Z0) / (Z1 - Z0) * cv.height));
+  c2.closePath(); c2.fill();
+  const pos = [], cols = [], uv = [];
+  for (let z = B.z0; z <= B.z1; z++) for (let x = B.x0; x <= B.x1; x++) {
+    const c = col(known(g, x, z) ? 0x3d3a3a : 0x17181d, 0.9 + 0.2 * hash(x, z, 9));
+    const x0 = cellX(x), x1 = x0 + C, z0 = cellZ(z), z1 = z0 + C;
+    for (const [px, pz] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) {
+      pos.push(px, y + wall, pz); cols.push(c.r, c.g, c.b); uv.push((px - X0) / (X1 - X0), 1 - (pz - Z0) / (Z1 - Z0));
+    }
+  }
+  const cap = new THREE.BufferGeometry();
+  cap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  cap.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  cap.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  cap.computeVertexNormals();
+  scene.add(new THREE.Mesh(cap, toon({ vertexColors: true, side: THREE.DoubleSide, alphaMap: new THREE.CanvasTexture(cv), alphaTest: 0.5 })));
+
+  // a cool floor: flat, with broken patches and cracks so that it reads as rock and not water
+  const flat = (pts, color, h) => {
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))));
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color })); m.position.y = y + h; scene.add(m);
+  };
+  flat(P, 0x26355c, 0.02);
+  const cracks = [];
+  [[2.2, 8.4, 1.3, 0x2f4270], [4.8, 9.0, 1.1, 0x1e2a4c], [2.4, 11.2, 1.0, 0x1e2a4c], [4.6, 11.4, 0.9, 0x2f4270], [3.6, 6.9, 0.8, 0x1e2a4c], [3.4, 9.8, 1.2, 0x2c3d69]].forEach(([x, z, r, c], i) => {
+    const pts = [0, 1, 2, 3, 4, 5].map((k) => { const a = k / 6 * Math.PI * 2 + hash(i, k, 61), q = r * (0.55 + 0.7 * hash(i, k, 62)) * C; return [cellX(x) + Math.cos(a) * q, cellZ(z) + Math.sin(a) * q]; });
+    flat(pts, c, 0.04 + i * 0.004);
+    cracks.push(pts[0][0], y + 0.09, pts[0][1], pts[1][0], y + 0.09, pts[1][1], pts[1][0], y + 0.09, pts[1][1], pts[2][0], y + 0.09, pts[2][1]);
+  });
+  scene.add(lines(cracks, 0x0e1428));
+  scene.add(glowDisc(cellX(3.4), y + 0.12, cellZ(9.4), 13, 0x3f6bff, 0.5), glowDisc(cellX(3.2), y + 0.16, cellZ(9.0), 6, 0x8fb4ff, 0.22));
+
+  // rough rock sides: three rings, pushed in unevenly, with no lining and no lip
+  const walls = new Soup(), ink = [];
+  const inward = (i, d) => { const [x, z] = P[i], l = Math.hypot(mid[0] - x, mid[1] - z); return i === 0 || i === P.length - 1 ? [x, z] : [x + (mid[0] - x) / l * d, z + (mid[1] - z) / l * d]; };
+  const ring = (i, h) => { const [x, z] = inward(i, h === 2 ? 0 : h === 1 ? 0.4 + hash(i, 43) * 1.8 : 0.2 + hash(i, 44) * 1.1); return [x, y + [0.02, wall * (0.35 + 0.3 * hash(i, 45)), wall][h], z]; };
+  for (let i = 0; i + 1 < P.length; i++) {
+    for (let h = 0; h < 2; h++) {
+      const a = ring(i, h), b = ring(i + 1, h), c = ring(i + 1, h + 1), d = ring(i, h + 1);
+      const n = new THREE.Vector3(b[2] - a[2], 0, a[0] - b[0]).normalize();
+      if (n.x * (mid[0] - a[0]) + n.z * (mid[1] - a[2]) < 0) n.negate();
+      walls.quad(a, b, c, d, col(h ? 0x7b84a3 : 0x4e587c, 0.8 + 0.4 * hash(i, h, 46)), [n.x, 0.25, n.z]);
+    }
+    const t0 = ring(i, 2), t1 = ring(i + 1, 2);
+    ink.push(t0[0], t0[1] + 0.05, t0[2], t1[0], t1[1] + 0.05, t1[2]);
+    if (i % 3 === 0) { const a = ring(i, 0), m = ring(i, 1); ink.push(...a, ...m, ...m, ...t0); }
+  }
+  scene.add(walls.mesh(toon({ vertexColors: true, side: THREE.DoubleSide })), lines(ink, 0x0a0a0c));
+
+  // fallen blocks, knocked out of true
+  [[2.0, 7.7, 2.3], [2.8, 7.2, 1.2], [1.8, 10.9, 1.5], [5.4, 8.1, 1.9], [5.6, 10.4, 1.1], [2.5, 12.0, 1.4], [4.3, 6.8, 1.0], [4.7, 12.1, 0.9]].forEach(([x, z, r], i) => {
+    const geo = new THREE.IcosahedronGeometry(r, 0), p = geo.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const q = 0.55 + 0.8 * hash(Math.round(p.getX(k) * 10), Math.round(p.getY(k) * 10) + i, Math.round(p.getZ(k) * 10));
+      p.setXYZ(k, p.getX(k) * q * 1.25, p.getY(k) * q * 0.7, p.getZ(k) * q);
+    }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, toon({ color: 0x626c8e })); m.position.set(cellX(x), y + r * 0.3, cellZ(z)); m.rotation.y = hash(i, 52) * 6;
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: 0x10152a }));
+    e.position.copy(m.position); e.rotation.copy(m.rotation); scene.add(m, e);
+  });
+}
+
+/** Rock tops for `n` cells all round the grid, so that these two pictures are rock to their edges. */
+function surround(scene, g, n = 14) {
+  const tops = new Soup();
+  for (let z = -n; z < D + n; z++) for (let x = -n; x < W + n; x++) {
+    if (x >= 0 && z >= 0 && x < W && z < D) continue;
+    const c = col(known(g, x, z) ? 0x3d3a3a : 0x17181d, 0.9 + 0.2 * hash(x, z, 9));
+    const x0 = cellX(x), x1 = x0 + C, z0 = cellZ(z), z1 = z0 + C;
+    tops.quad([x0, WALL, z0], [x0, WALL, z1], [x1, WALL, z1], [x1, WALL, z0], c, [0, 1, 0]);
+  }
+  scene.add(tops.mesh(toon({ vertexColors: true, side: THREE.DoubleSide })));
+}
+
+/** A shut pressure door in the drift's north side: striped frame, steel leaf, red hand wheel. */
+function bulkhead(scene, { y = 0, wall = WALL } = {}) {
+  const x0 = cellX(3), x1 = cellX(5), xm = (x0 + x1) / 2, z = cellZ(14) + 0.4;
+  const add = (w, h, d, color, px, py, pz, ink = false) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon({ color, emissive: new THREE.Color(color).multiplyScalar(0.22) }));
+    m.position.set(px, py, pz); scene.add(m);
+    if (ink) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x0b0b0d })); e.position.copy(m.position); scene.add(e); }
+  };
+  const top = wall + 1.5, stripe = (i) => (i % 2 ? 0x17191d : 0xf5c531);
+  add(x1 - x0 - 1.4, wall + 0.8, 1.1, 0xc3cad2, xm, y + (wall + 0.8) / 2, z, true);
+  for (const px of [x0 + 0.55, x1 - 0.55]) for (let i = 0; i < 6; i++) add(1.3, top / 6, 1.9, stripe(i), px, y + (i + 0.5) * top / 6, z);
+  for (let i = 0; i < 9; i++) add((x1 - x0) / 9, 1.5, 2.0, stripe(i), x0 + (i + 0.5) * (x1 - x0) / 9, y + top, z);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.38, 8, 24), new THREE.MeshBasicMaterial({ color: 0xe8483a }));
+  wheel.position.set(xm, y + 3.4, z + 0.95); scene.add(wheel);
+  add(3.3, 0.38, 0.3, 0xe8483a, xm, y + 3.4, z + 0.9); add(0.38, 3.3, 0.3, 0xe8483a, xm, y + 3.4, z + 0.9);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff5a48 }));
+  lamp.position.set(xm, y + top + 1.2, z); scene.add(lamp);
+}
+
+/* ── Framing and in-picture interface for the two Level 1 pictures ── */
+
+/** Place the camera so that `pts` just fill the screen rectangle `box` ([left, top, right, bottom] px). */
+function frame(cam, pts, box, pitch, az) {
+  const t = new THREE.Vector3(), v = new THREE.Vector3(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ray = new THREE.Raycaster();
+  let d = 400;
+  const onGround = (x, y) => { ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); return ray.ray.intersectPlane(ground, new THREE.Vector3()); };
+  for (let i = 0; i < 12; i++) {
+    orbit(cam, [t.x, 0, t.z], d, pitch, az);
+    let a = 1e9, b = 1e9, c = -1e9, e = -1e9;
+    for (const p of pts) { v.set(...p).project(cam); const X = (v.x + 1) / 2 * innerWidth, Y = (1 - v.y) / 2 * innerHeight; a = Math.min(a, X); c = Math.max(c, X); b = Math.min(b, Y); e = Math.max(e, Y); }
+    const have = onGround((a + c) / 2, (b + e) / 2), want = onGround((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
+    const s = Math.max((c - a) / (box[2] - box[0]), (e - b) / (box[3] - box[1]));
+    t.add(have.sub(want)); d *= s;
+  }
+  orbit(cam, [t.x, 0, t.z], d, pitch, az);
+}
+
+function cellCorners(g, chars, keep = () => true) {
+  const pts = [];
+  g.forEach((row, z) => row.forEach((ch, x) => {
+    if (!chars.includes(ch) || !keep(x, z)) return;
+    for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) pts.push([cellX(x + dx), 0, cellZ(z + dz)], [cellX(x + dx), WALL, cellZ(z + dz)]);
+  }));
+  return pts;
+}
+
+/** The tunnel being placed: drawn over everything, as a placing ghost is in play. */
+function tunnelGhost(scene) {
+  const x0 = cellX(38), x1 = cellX(42), z0 = cellZ(4), z1 = cellZ(6), h = WALL + 0.2;
+  const over = (o) => new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, ...o });
+  const add = (w, hh, d, mat, x, y, z, order) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), mat); m.position.set(x, y, z); m.renderOrder = order; scene.add(m); };
+  add(x1 - x0, h, z1 - z0, over({ color: 0x14a8ff, opacity: 0.68 }), (x0 + x1) / 2, h / 2, (z0 + z1) / 2, 20);
+  const edge = over({ color: 0xe4fbff, opacity: 1 }), t = 0.6;
+  for (const y of [0.2, h]) { for (const z of [z0, z1]) add(x1 - x0 + t, t, t, edge, (x0 + x1) / 2, y, z, 21); for (const x of [x0, x1]) add(t, t, z1 - z0, edge, x, y, (z0 + z1) / 2, 21); }
+  for (const x of [x0, x1]) for (const z of [z0, z1]) add(t, h, t, edge, x, h / 2, z, 21);
+  for (let i = 1; i < 4; i++) add(t * 0.55, t * 0.55, z1 - z0, edge, x0 + i * C, h, (z0 + z1) / 2, 21);
+}
+
+/** The whole patch of old soil, drawn as found: by default only its cells near a room show. */
+function soilFound(scene, g) {
+  const tops = new Soup();
+  const quad = (x0, z0, w, y, c) => tops.quad([x0, y, z0], [x0, y, z0 + w], [x0 + w, y, z0 + w], [x0 + w, y, z0], c, [0, 1, 0]);
+  g.forEach((row, z) => row.forEach((ch, x) => {
+    if (ch !== 'g') return;
+    quad(cellX(x), cellZ(z), C, WALL + 0.05, col(0x6b5430, 0.9 + 0.2 * hash(x, z, 9)));
+    for (let i = 0; i < 4; i++) quad(cellX(x) + 0.4 + hash(x, z, i) * 2.9, cellZ(z) + 0.4 + hash(z, x, i + 7) * 2.9, 0.4 + hash(x, i, z) * 0.45, WALL + 0.09, col(0xd8c27a));
+  }));
+  scene.add(tops.mesh(toon({ vertexColors: true, side: THREE.DoubleSide })));
+}
+
+const screenAt = (cam, x, z, h) => { const v = new THREE.Vector3(cellX(x), h, cellZ(z)).project(cam); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+
+/** Floor buttons, resources, tool bar, depth strip and room labels, at a size that survives the page's 65%. */
+function playInterface(cam) {
+  const o = overlay();
+  o.classList.add('big'); o.innerHTML = '';
+  const st = document.createElement('style');
+  st.textContent = `#uc-overlay.big .p { font-size:22px; padding:8px 13px; line-height:28px; }
+    #uc-overlay.big .lab { position:absolute; transform:translate(-50%,-50%); background:rgba(17,20,25,.95); border:2px solid #6d7684; padding:5px 11px; font-size:22px; line-height:26px; font-weight:700; letter-spacing:.04em; white-space:nowrap; text-align:center; }
+    #uc-overlay.big .lab small { display:block; font-weight:400; font-size:20px; line-height:25px; letter-spacing:0; color:#c3ccd9; }`;
+  o.appendChild(st);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', innerWidth); svg.setAttribute('height', innerHeight);
+  svg.style.cssText = 'position:absolute;left:0;top:0';
+  o.appendChild(svg);
+
+  /** A label whose centre is at (lx, ly) px, with a leader to the cell point (x, z) at height h. */
+  const label = (x, z, h, lx, ly, html, color = '#6d7684') => {
+    const [ax, ay] = screenAt(cam, x, z, h);
+    const line = (w, c) => { const l = document.createElementNS(svg.namespaceURI, 'line'); for (const [k, v] of [['x1', ax], ['y1', ay], ['x2', lx], ['y2', ly], ['stroke', c], ['stroke-width', w]]) l.setAttribute(k, v); svg.appendChild(l); };
+    line(5, 'rgba(0,0,0,.7)'); line(2, color === '#6d7684' ? '#e9edf2' : color);
+    const dot = document.createElementNS(svg.namespaceURI, 'circle');
+    for (const [k, v] of [['cx', ax], ['cy', ay], ['r', 5], ['fill', color === '#6d7684' ? '#e9edf2' : color], ['stroke', '#000']]) dot.setAttribute(k, v);
+    svg.appendChild(dot);
+    const d = document.createElement('div'); d.className = 'lab';
+    d.style.cssText = `left:${lx}px;top:${ly}px;border-color:${color}`; d.innerHTML = html; o.appendChild(d);
+  };
+  const at = (x, z, h = 0) => screenAt(cam, x, z, h).map(Math.round);
+  const put = (x, z, h, dx, dy, html, color, from = [x, z]) => { const [px, py] = at(from[0], from[1], h); label(x, z, h, px + dx, py + dy, html, color); };
+
+  put(10.6, 8.4, WALL, -18, -62, 'HABITAT<small>12 beds · shelter</small>');
+  put(16.4, 3.4, WALL, -118, -4, 'STORE');
+  put(30.2, 7.2, WALL, -96, -92, 'DATA HALL<small>no flare damage</small>');
+  put(10.5, 24, 0, 0, 52, 'FARM VAULT<small>grow lamps, no night</small>');
+  put(18.3, 23, 0, 26, 52, 'REFUGE<small>sealed, own air</small>');
+  put(30.5, 24, 0, 0, 52, 'WORKSHOP<small>parts and robots</small>');
+  put(23.2, 15.4, WALL + 6, 128, 46, 'SHAFT<small>up to the pit floor</small>', '#f0c33c');
+  put(3.4, 6.6, WALL, -6, -88, 'VOID FOUND<small>natural cavity, no air</small>', '#8fa8ff');
+  put(3.2, 14.1, WALL, -60, 96, 'BULKHEAD SHUT', '#f5c531');
+  put(38.2, 8.3, WALL, 58, 60, 'ILMENITE SEAM<small>rich ore in the wall</small>', '#f0a040');
+  put(38.9, 22.8, WALL, 86, 140, 'OLD SOIL LAYER<small>holds solar-wind gas</small>', '#d8c27a');
+  put(41.4, 4.2, WALL, 147, -9, 'TUNNEL · 16 m<small>4 cells · roof OK<br>40◆ · about 1 min</small>', '#8fdcff');
+
+  // the pointer that is dragging the new tunnel out
+  const [cx, cy] = at(41.9, 5.1, WALL);
+  const cur = document.createElementNS(svg.namespaceURI, 'path');
+  cur.setAttribute('d', `M${cx} ${cy}l0 40l10 -9l8 18l11 -5l-8 -17l14 -1z`);
+  cur.setAttribute('fill', '#fff'); cur.setAttribute('stroke', '#000'); cur.setAttribute('stroke-width', 2.5); cur.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(cur);
+
+  // HUD in the game's own style
+  const bare = 'background:none;border:0;box-shadow:none;padding:0;';
+  const res = panel('', 18, 14, bare + 'display:flex;gap:8px');
+  res.innerHTML = ['<span style="color:#ffb14a">ϟ</span> +42 <span style="opacity:.55">/ 260 kW</span>', '◆ 410', '○ 870', '≈ 540', '↑ spoil 61%'].map((s) => `<div class="p m" style="position:static">${s}</div>`).join('');
+  panel('<b>LEVEL 1</b> &nbsp;·&nbsp; 20 m down &nbsp;·&nbsp; <span style="color:#8fe07a">FLARE SHELTER: FULL</span>', 0, 14, 'left:auto;right:18px;font-size:24px');
+  const sel = panel('', 18, innerHeight - 306, bare);
+  sel.innerHTML = ['SURFACE', 'LEVEL 1 · −20 m', 'LEVEL 2 · −45 m', 'LEVEL 3 · −80 m'].map((n, i) => `<div class="p ${i === 1 ? 'on' : ''}" style="position:static;margin-bottom:5px;width:266px">${n}${i === 3 ? ' <span style="opacity:.5">locked</span>' : ''}</div>`).join('') + '<div style="font-size:21px;color:#c3ccd9;margin-top:4px">[ and ] change floor</div>';
+  const tools = panel('', 0, innerHeight - 62, bare + 'left:50%;transform:translateX(-50%);display:flex;gap:8px');
+  tools.innerHTML = ['TUNNEL [N]', 'ROOM', 'PILLAR', 'LINING', 'SOUND THE ROCK', 'BULKHEAD'].map((n, i) => `<div class="p ${i === 0 ? 'on' : ''}" style="position:static">${n}</div>`).join('');
+
+  // the depth strip: the drawing on the left, the words beside it
+  const s = panel('', innerWidth - 164, 288, 'padding:10px;width:150px;height:322px');
+  const floorMark = (y, name, m, fill, bar) => `<rect x="2" y="${y - 5}" width="40" height="10" fill="${bar}"/><text x="52" y="${y - 1}" fill="${fill}" font-size="22" font-weight="700">${name}</text><text x="52" y="${y + 21}" fill="${fill}" font-size="20">${m}</text>`;
+  s.innerHTML = `<svg width="128" height="300" viewBox="0 0 128 300" style="display:block">
+    <rect x="0" y="0" width="44" height="42" fill="#8a8276"/><rect y="42" width="44" height="258" fill="#3b3a41"/>
+    <rect y="190" width="44" height="13" fill="#8a5530"/>
+    <path d="M4 12 L12 32 L32 32 L40 12" fill="#c89a5a"/>
+    <rect x="19" y="30" width="6" height="236" fill="#f0c33c"/>
+    <text x="52" y="22" fill="#c3ccd9" font-size="20">surface</text>
+    ${floorMark(94, 'L1', '20 m', '#ffffff', '#f2f2ee')}
+    ${floorMark(168, 'L2', '45 m', '#b4bdc9', '#9aa3b0')}
+    ${floorMark(262, 'L3', '80 m', '#868e9b', '#63666e')}</svg>`;
+}
+
 /* ── Picture: what you see in play on Level 1 ─────────────────────────── */
 export function renderLevel({ close = false, ui = true } = {}) {
   const r = renderer();
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0c10);
   const cam = new THREE.PerspectiveCamera(20, innerWidth / innerHeight, 1, 3000);
-  const g = levelPlan();
-  buildLevel(scene, g);
-  furnish(scene, g);
-  keyLights(scene);
-  // the planned drift: a blue ghost with an outline
-  const gx0 = cellX(38), gx1 = cellX(42), gz0 = cellZ(4), gz1 = cellZ(6);
-  const ghost = new THREE.Mesh(new THREE.BoxGeometry(gx1 - gx0, WALL, gz1 - gz0), new THREE.MeshBasicMaterial({ color: 0x45b4ff, transparent: true, opacity: 0.22, depthWrite: false }));
-  ghost.position.set((gx0 + gx1) / 2, WALL / 2 + 0.1, (gz0 + gz1) / 2); scene.add(ghost);
-  const e = new THREE.LineSegments(new THREE.EdgesGeometry(ghost.geometry), new THREE.LineBasicMaterial({ color: 0x8fdcff })); e.position.copy(ghost.position); scene.add(e);
-  const cells = []; for (let x = 39; x < 42; x++) cells.push(cellX(x), WALL + 0.2, gz0, cellX(x), WALL + 0.2, gz1); scene.add(lines(cells, 0x8fdcff));
+  const g = withVoid();
+  // no tunnel is being placed in the close view, so its planned cells are plain rock there
+  if (close) for (const row of g) row.forEach((ch, x) => { if (ch === 'G') row[x] = '#'; });
+  // the data hall is steel here, so that the blue in these pictures means the new tunnel or the void
+  buildLevel(scene, g, { cavity: VOID_BLOCK, floorColors: { D: 0x4a4e57 } });
+  furnish(scene, g, { hallLight: 0x97a3ba, voidPeople: false });
+  naturalVoid(scene, g);
+  bulkhead(scene);
+  surround(scene, g);
+  scene.add(person(cellX(6.1), 0, cellZ(14.35), 0xff9d3c));
+  keyLights(scene, close ? { sun: 1.75, hemi: 0.95 } : {});
 
-  if (close) orbit(cam, [cellX(14), 0, cellZ(15.5)], 250, 48, Math.PI / 2 + 0.42);
-  else orbit(cam, [cellX(22.8), 0, cellZ(14.2)], 446, 56, Math.PI / 2 + 0.2);
+  if (close) {
+    const pts = [...cellCorners(g, '.HFRSD', (x) => x >= 3 && x <= 35), ...voidOutline().map(([x, z]) => [x, WALL, z])];
+    frame(cam, pts, [14, 12, innerWidth - 14, innerHeight - 12], 50, Math.PI / 2 + 0.24);
+  } else {
+    tunnelGhost(scene);
+    soilFound(scene, g);
+    const pts = [...cellCorners(g, '.HFRSDWG'), ...voidOutline().map(([x, z]) => [x, WALL, z])];
+    frame(cam, pts, [86, 122, 1434, 742], 56, Math.PI / 2 + 0.11);
+  }
   r.render(scene, cam);
 
   overlay().innerHTML = '';
-  if (!close && ui) {
-    const t = (x, z, html, lift = 26, c = null, h = WALL) => tag(cam, [cellX(x), h, cellZ(z)], html, lift, c);
-    t(11, 8.2, 'HABITAT<small>12 beds · shelter</small>', 14);
-    t(10.5, 24, 'FARM VAULT<small>grow lamps, no night</small>', -20, null, 0);
-    t(31, 7.2, 'DATA HALL<small>no flare damage</small>', 14);
-    t(30.5, 24, 'WORKSHOP<small>parts and robots</small>', -20, null, 0);
-    t(18, 2.2, 'STORE', 14);
-    t(18, 23, 'REFUGE<small>sealed, own air</small>', -20, null, 0);
-    t(23, 15, 'SHAFT<small>up to the pit floor</small>', 52, '#f0c33c', WALL + 7);
-    t(2.5, 11, 'VOID FOUND<small>natural cavity · a free room</small>', 40, '#8fa8ff');
-    t(43, 8, 'ILMENITE SEAM<small>rich ore in the wall</small>', 24, '#f0a040');
-    t(41.5, 23, 'OLD SOIL LAYER<small>holds solar-wind gas</small>', 16, '#d8c27a');
-    t(40, 4, 'TUNNEL · 4 cells · 16 m<small>roof OK · 40◆ · about 1 min</small>', 30, '#8fdcff');
-    // HUD in the game's own style
-    panel('<b>LEVEL 1</b> &nbsp;·&nbsp; 20 m down &nbsp;·&nbsp; <span style="color:#8fe07a">FLARE SHELTER: FULL</span>', innerWidth / 2 - 190, 64, 'font-size:15px');
-    const res = ['<span style="color:#ffb14a">ϟ</span> +42 <span style="opacity:.5">/ 260 kW</span>', '◆ 410', '○ 870', '≈ 540', '↑ spoil 61%'];
-    res.forEach((s, i) => panel(`<span class="m">${s}</span>`, 22 + i * 132, 18));
-    const sel = panel('', 22, 330, 'background:none;border:0;box-shadow:none;padding:0');
-    sel.innerHTML = ['SURFACE', 'LEVEL 1 · −20 m', 'LEVEL 2 · −45 m', 'LEVEL 3 · −80 m'].map((n, i) => `<div class="p btn ${i === 1 ? 'on' : ''}" style="position:static;margin-bottom:5px;width:190px">${n}${i === 3 ? ' <span style="opacity:.5">locked</span>' : ''}</div>`).join('') + '<div style="font-size:12px;color:#aeb8c6;margin-top:6px">[ and ] move up and down</div>';
-    const tools = panel('', innerWidth / 2 - 265, innerHeight - 62, 'background:none;border:0;box-shadow:none;padding:0;display:flex;gap:6px');
-    tools.innerHTML = ['TUNNEL [N]', 'ROOM', 'PILLAR', 'LINING', 'SOUND THE ROCK', 'BULKHEAD'].map((n, i) => `<div class="p ${i === 0 ? 'on' : ''}" style="position:static">${n}</div>`).join('');
-    // the depth strip
-    const s = panel('', innerWidth - 96, 300, 'padding:8px;width:74px;height:300px');
-    s.innerHTML = `<svg width="56" height="282" viewBox="0 0 56 282" style="display:block">
-      <rect x="0" y="0" width="56" height="40" fill="#8a8276"/><rect y="40" width="56" height="242" fill="#3b3a41"/>
-      <rect y="178" width="56" height="12" fill="#8a5530"/>
-      <path d="M6 12 L16 30 L34 30 L42 12" fill="#c89a5a"/>
-      <rect x="23" y="28" width="6" height="222" fill="#f0c33c"/>
-      <g fill="#f2f2ee"><rect x="6" y="84" width="44" height="9"/></g><g fill="#9aa3b0"><rect x="10" y="152" width="36" height="8"/><rect x="16" y="244" width="24" height="8" opacity=".4"/></g>
-      <text x="28" y="78" fill="#fff" font-size="11" text-anchor="middle">L1</text><text x="28" y="146" fill="#c4ccd6" font-size="11" text-anchor="middle">L2</text><text x="28" y="238" fill="#8b93a0" font-size="11" text-anchor="middle">L3</text></svg>`;
-  }
+  if (!close && ui) playInterface(cam);
   return true;
 }

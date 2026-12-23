@@ -1,8 +1,8 @@
 import { boot, openGame, buildBase, view, HERE } from './lib.mjs';
 
-const only = process.argv[2] ? process.argv[2].split(',') : ['today', 'richCel', 'vacuum', 'diorama', 'console'];
+const only = process.argv[2] ? process.argv[2].split(',') : ['today', 'richCelFlat', 'richCel', 'vacuum', 'diorama', 'console'];
 const site = process.argv[3] || 'southpole';
-const h = await boot();
+const h = await boot({ port: Number(process.env.PORT) || 5199 });
 await openGame(h, `debug&nolock&seed=42&site=${site}&exp=robotic`);
 const placed = await buildBase(h);
 console.log('placed', Object.values(placed).reduce((a, b) => a + b, 0), JSON.stringify(placed));
@@ -18,7 +18,7 @@ const pits = await h.page.evaluate(() => {
 console.log(JSON.stringify(pits));
 const big = pits.reduce((a, b) => (b.t > a.t ? b : a));
 const T = [big.cx * 0.34, 0, big.cz * 0.34];
-const cams = { today: 265, richCel: 265, vacuum: 265, console: 265, diorama: 520 };
+const cams = { today: 265, richCel: 265, richCelFlat: 265, vacuum: 265, console: 265, diorama: 520 };
 
 await h.page.evaluate(async (fs) => {
   const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /deps\/three\.js/.test(n));
@@ -30,7 +30,8 @@ await h.page.evaluate(async (fs) => {
   window.__looks = await import(/* @vite-ignore */ '/@fs/' + fs);
 }, `${HERE}/looks.js`);
 
-const slab = [Math.min(big.cx - big.R - 24, -92), 78, Math.min(big.cz - big.R - 24, -92), 78];
+// the block: the base and the big pit, trimmed so the two small digs outside them fall off it
+const slab = [Math.min(big.cx - big.R - 14, -92), 84, Math.min(big.cz - big.R - 18, -92), 58];
 for (const spec of only) {
   const [name, night] = spec.split(':');
   const [look, close] = name.split('@');

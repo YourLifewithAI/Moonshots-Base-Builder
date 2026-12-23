@@ -14,6 +14,14 @@ const data = (name) => 'data:image/webp;base64,' + readFileSync(join(imgDir, nam
 
 const badge = (kind) => `<span class="k k-${kind.toLowerCase().replace(/[^a-z]/g, '')}">${kind}</span>`;
 const fig = (f, cls = '') => `<figure class="${cls}"><img src="${data(f.img)}" alt="${esc(f.cap)}" tabindex="0"><figcaption>${badge(f.kind)} ${esc(f.cap)}</figcaption></figure>`;
+const figures = (list) => {
+  const out = [fig(list[0], 'main')];
+  let run = [];
+  const flush = () => { if (run.length) out.push(`<div class="pair n${run.length}">${run.map((f) => fig(f)).join('')}</div>`); run = []; };
+  for (const f of list.slice(1)) { if (f.wide) { flush(); out.push(fig(f)); } else run.push(f); }
+  flush();
+  return out.join('');
+};
 const table = (head, rows, cls = '') => `<div class="scroll"><table class="${cls}"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i === 0 ? `<th scope="row">${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
 
 /* ── small sketches for the options that are rules more than pictures ── */
@@ -34,23 +42,23 @@ const DIAGRAMS = {
     <path d="M410 47 H440" stroke="#e9edf2" marker-end="url(#a)"/><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#e9edf2"/></marker></defs>
     <rect x="446" y="22" width="184" height="50" fill="#31283c" stroke="#b39ddb"/><text x="538" y="44" text-anchor="middle">Act 2: The Deep</text><text x="538" y="62" text-anchor="middle" class="dim">city · mass driver · goals</text></svg>`,
   race: () => `<div class="race"><h4>RACE <small>Moon day 14</small></h4>
-    ${[['You', 'Era 5', 33, '#f2f2ee', '2 floors · 1 first'], ['Foundry', 'Era 6', 45, '#e0b43a', '2 floors · 2 firsts'], ['Commons', 'Era 4', 20, '#7cc242', '1 floor · 0 firsts']].map(([n, e, d, c, t]) => `<div class="row"><b style="color:${c}">${n}</b><span>${e}</span><span class="bar"><i style="width:${d / 80 * 100}%;background:${c}"></i></span><span>${d} m</span><em>${t}</em></div>`).join('')}
+    ${[['You', 'Era 5', 33, '#f2f2ee', '1 floor · 1 first'], ['Foundry', 'Era 6', 45, '#e0b43a', '2 floors · 2 firsts'], ['Commons', 'Era 4', 20, '#7cc242', '1 floor · 0 firsts']].map(([n, e, d, c, t]) => `<div class="row"><b style="color:${c}">${n}</b><span>${e}</span><span class="bar"><i style="width:${d / 80 * 100}%;background:${c}"></i></span><span>${d} m</span><em>${t}</em></div>`).join('')}
     <p>FIRST: the Foundry reached 45 m. +100 data to them.</p></div>`,
   moon: () => {
     const disc = (cx, lon0, label) => `<circle cx="${cx}" cy="118" r="100" fill="#3a3d45" stroke="#7a828f"/><text x="${cx}" y="238" text-anchor="middle" class="dim">${label}</text>`;
     const P = (cx, lon0, lat, lon) => { const a = lat * Math.PI / 180, o = (lon - lon0) * Math.PI / 180; return [cx + 100 * Math.cos(a) * Math.sin(o), 118 - 100 * Math.sin(a)]; };
     const home = (lat, lon, n, c, dx, dy, anchor = 'start') => { const [x, y] = P(130, 0, lat, lon); return `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="${c}"/><text x="${x + dx}" y="${y + dy}" text-anchor="${anchor}">${n}</text>`; };
     const prize = (cx, lon0, lat, lon, n, bars, dx, dy, anchor = 'start') => { const [x, y] = P(cx, lon0, lat, lon); return `<path d="M${x} ${y - 8}L${x + 8} ${y}L${x} ${y + 8}L${x - 8} ${y}z" fill="none" stroke="#f0a040" stroke-width="2.5"/><text x="${x + dx}" y="${y + dy}" text-anchor="${anchor}" style="fill:#f0a040">${n}</text>${bars.map(([c, w], i) => `<rect x="${x + (anchor === 'end' ? dx - 62 : dx)}" y="${y + dy + 6 + i * 7}" width="62" height="4" fill="#1d1f25"/><rect x="${x + (anchor === 'end' ? dx - 62 : dx)}" y="${y + dy + 6 + i * 7}" width="${w}" height="4" fill="${c}"/>`).join('')}`; };
-    return `<svg viewBox="0 0 640 248" role="img" aria-label="Sketch of the Moon map with three homes and four buried prizes">
+    return `<svg viewBox="0 0 640 268" role="img" aria-label="Sketch of the Moon map with three homes and four buried prizes">
       ${disc(130, 0, 'near side')}${disc(470, 180, 'far side')}
       ${home(0.8, 23, 'Mare', '#f2f2ee', 9, 16)}${home(14.1, -56.8, 'Tube', '#e0b43a', -4, 22, 'middle')}${home(-86, 0, 'South pole', '#7cc242', -8, 4, 'end')}
-      ${prize(130, 0, 8, 23.7, 'Lamont', [['#f2f2ee', 44], ['#e0b43a', 30]], 12, -12)}
-      ${prize(130, 0, 24, -50, 'Procellarum tubes', [['#e0b43a', 52], ['#f2f2ee', 18]], 12, -4)}
+      ${prize(130, 0, 8, 23.7, 'Lamont *', [['#f2f2ee', 44], ['#e0b43a', 30]], 12, -12)}
+      ${prize(130, 0, 24, -50, 'Procellarum tubes *', [['#e0b43a', 52], ['#f2f2ee', 18]], 12, -4)}
       ${prize(130, 0, -70, 45, 'Shoemaker ice', [['#7cc242', 40], ['#f2f2ee', 26]], 12, -6)}
       ${prize(470, 180, -56, -170, 'SPA mass', [['#f2f2ee', 20], ['#e0b43a', 25]], 12, -4)}
-      <text x="300" y="16" class="dim" text-anchor="middle">bars: how close each program is</text></svg>`;
+      <text x="300" y="16" class="dim" text-anchor="middle">bars: how close each program is</text>${[['You (mare)', '#f2f2ee'], ['Foundry', '#e0b43a'], ['Commons', '#7cc242']].map(([n, c], i) => `<rect x="262" y="${44 + i * 20}" width="11" height="11" fill="${c}"/><text x="279" y="${54 + i * 20}">${n}</text>`).join('')}<text x="300" y="262" class="dim" text-anchor="middle">* needs something to dig up first</text></svg>`;
   },
-  contract: () => `<div class="race"><h4>EARTH CONTRACT <small>closes Moon day 20</small></h4><p style="font-size:16px">Run a data hall 40 m down for one full night.</p><p><b>First to do it:</b> 2 lift capacity and 150 data.</p><div class="row"><b style="color:#f2f2ee">You</b><span class="bar"><i style="width:55%;background:#f2f2ee"></i></span></div><div class="row"><b style="color:#e0b43a">Foundry</b><span class="bar"><i style="width:70%;background:#e0b43a"></i></span></div><div class="row"><b style="color:#7cc242">Commons</b><span class="bar"><i style="width:15%;background:#7cc242"></i></span></div></div>`,
+  contract: () => `<div class="race"><h4>EARTH CONTRACT <small>closes Moon day 20</small></h4><p style="font-size:16px">Run a data hall on floor 2 for one full night.</p><p><b>First to do it:</b> 2 lift capacity and 150 data.</p><div class="row"><b style="color:#f2f2ee">You</b><span class="bar"><i style="width:55%;background:#f2f2ee"></i></span></div><div class="row"><b style="color:#e0b43a">Foundry</b><span class="bar"><i style="width:70%;background:#e0b43a"></i></span></div><div class="row"><b style="color:#7cc242">Commons</b><span class="bar"><i style="width:15%;background:#7cc242"></i></span></div></div>`,
   neighbour: () => `<svg viewBox="0 0 640 250" role="img" aria-label="Two bases on one map with a seam under both">
     <rect x="10" y="10" width="620" height="230" fill="#4a4a50" stroke="#7a828f"/>
     <path d="M150 190 C 250 120, 380 150, 500 60" stroke="#d9772b" stroke-width="30" fill="none" opacity=".75"/><text x="180" y="222" style="fill:#ffb347">one rich seam, under both</text>
@@ -62,7 +70,7 @@ const DIAGRAMS = {
 const FIVE_KEYS = ['Saves', 'Tests', 'Rivals', 'Phone', 'Speed'];
 const option = (o) => `<article class="opt${o.rec ? ' rec' : ''}" id="${o.id}">
   <h3><span class="id">${o.id}</span> ${esc(o.name)} ${o.rec ? '<span class="pickflag">Recommended</span>' : ''}</h3>
-  ${o.figs ? fig(o.figs[0], 'main') + (o.figs.length > 1 ? `<div class="pair n${o.figs.length - 1}">${o.figs.slice(1).map((f) => fig(f)).join('')}</div>` : '') : ''}
+  ${o.figs ? figures(o.figs) : ''}
   ${o.diagram ? `<figure class="sketch">${DIAGRAMS[o.diagram]()}<figcaption>${badge('SKETCH')} An idea drawing. Names and numbers are placeholders.</figcaption></figure>` : ''}
   <dl>${o.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
   <p class="fivehead">What it changes or breaks</p>
@@ -73,6 +81,7 @@ const area = (a) => `<section id="${a.id}"><h2><span>${a.n}</span> ${esc(a.title
   <p class="intro">${esc(a.intro)}</p>
   <p class="pickline"><b>My pick:</b> ${esc(a.pick)}</p>
   ${a.lead ? fig(a.lead, 'main') : ''}
+  ${a.wait ? table(a.wait.head, a.wait.rows, 'wait') + `<p class="note">${esc(a.wait.note)}</p>` : ''}
   ${a.compare ? table(a.compare.head, a.compare.rows, 'compare') : ''}
   ${a.options.map(option).join('\n')}
 </section>`;
@@ -109,7 +118,7 @@ h3{font-size:19px;margin:0 0 10px;display:flex;align-items:center;gap:10px;flex-
 figure{margin:0 0 12px}
 figure img{display:block;width:100%;height:auto;border:1px solid var(--line);cursor:zoom-in;background:#000}
 figcaption{font-size:13.5px;color:var(--dim);margin-top:4px}
-.pair{display:grid;gap:12px;grid-template-columns:1fr 1fr}.pair.n1{grid-template-columns:1fr}
+.pair{display:grid;gap:12px;grid-template-columns:1fr 1fr}.pair.n1{grid-template-columns:1fr}.pair.n3{grid-template-columns:repeat(3,1fr);gap:8px}
 .k{font-size:11px;font-weight:700;letter-spacing:.07em;padding:0 6px;margin-right:4px;border:1px solid}
 .k-real{color:#8fe07a;border-color:#8fe07a}.k-mockup{color:var(--gold);border-color:var(--gold)}.k-sketch{color:var(--blue);border-color:var(--blue)}
 dl{display:grid;grid-template-columns:180px 1fr;gap:6px 16px;margin:0 0 10px}
@@ -117,7 +126,7 @@ dt{color:var(--dim);font-size:14px;padding-top:1px}dd{margin:0}
 .fivehead{color:var(--dim);font-size:14px;margin:0 0 4px}
 .five{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);border:1px solid var(--line);font-size:13px;line-height:1.4}
 .five>div{background:#12151b;padding:7px 9px}.five b{display:block;color:var(--blue);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto}.note{color:var(--dim);font-size:14px;margin:-6px 0 18px}
 table{border-collapse:collapse;width:100%;margin:8px 0 14px;font-size:14px}
 th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
 thead th{background:#1f232c;color:var(--dim);font-weight:600}
@@ -140,7 +149,7 @@ footer{color:var(--dim);font-size:14px;padding:20px 0 60px}
 dialog{border:0;padding:0;background:transparent;max-width:98vw;max-height:98vh;overflow:auto}
 dialog::backdrop{background:rgba(0,0,0,.92)}
 dialog img{display:block;max-width:96vw;max-height:94vh;width:auto;height:auto;cursor:zoom-out}
-@media (max-width:860px){.top{grid-template-columns:1fr}.pair{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}.five{grid-template-columns:1fr}.eras{grid-template-columns:repeat(4,1fr)}.cards{grid-template-columns:1fr 1fr}.race .row{flex-wrap:wrap}}
+@media (max-width:860px){.top{grid-template-columns:1fr}.pair,.pair.n3{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}.five{grid-template-columns:1fr}.eras{grid-template-columns:repeat(4,1fr)}.cards{grid-template-columns:1fr 1fr}.race .row{flex-wrap:wrap}}
 `;
 
 const js = `
@@ -161,7 +170,7 @@ const html = `<!doctype html>
 <div class="top">
  <div>
   <div class="box"><h2>What I recommend</h2><ul class="rec-list">${summary.recommend.map(([k, v]) => `<li><b>${esc(k)}</b> ${esc(v)}</li>`).join('')}</ul></div>
-  <div class="thumbs">${fig({ img: 'g1', kind: 'MOCK-UP', cap: 'The look' }, '')}${fig({ img: 'u1-level', kind: 'MOCK-UP', cap: 'Underground' }, '')}</div>
+  <div class="thumbs">${fig({ img: 'g1flat-close', kind: 'MOCK-UP', cap: 'The look, step one' }, '')}${fig({ img: 'u1-close', kind: 'MOCK-UP', cap: 'Underground' }, '')}</div>
  </div>
  <div class="box"><h2>Choices for you</h2><ol class="choices">${summary.choices.map((c) => `<li><b>${esc(c.q)}</b> <span class="o">${esc(c.opts)}</span><span class="p">My pick: ${esc(c.pick)}</span></li>`).join('')}</ol></div>
 </div>
@@ -203,6 +212,7 @@ for (const a of areas) {
   p(`## ${a.n}. ${a.title}`);
   p(a.intro);
   p(`**My pick:** ${a.pick}`);
+  if (a.wait) { mdTable(a.wait.head, a.wait.rows); p(a.wait.note); }
   if (a.compare) mdTable(a.compare.head, a.compare.rows);
   for (const o of a.options) {
     p(`### ${o.id} · ${o.name}${o.rec ? ' (recommended)' : ''}`);

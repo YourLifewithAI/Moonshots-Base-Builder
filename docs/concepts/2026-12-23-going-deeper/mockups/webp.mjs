@@ -1,4 +1,4 @@
-// PNG shots -> cropped, compressed WebP in page/img
+// PNG shots -> cropped, compressed WebP in ./img
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { HERE, REPO } from './lib.mjs';
@@ -8,13 +8,13 @@ mkdirSync(HERE + '/img', { recursive: true });
 // name: [source, crop x, y, w, h, out width, quality]
 const list = {
   'today': ['gfx-today'], 'today-close': ['gfx-today-close'],
-  'g1': ['gfx-richCel'], 'g1-close': ['gfx-richCel-close'],
+  'g1': ['gfx-richCel'], 'g1-close': ['gfx-richCel-close'], 'g1flat-close': ['gfx-richCelFlat-close'],
   'g2': ['gfx-vacuum'], 'g2-close': ['gfx-vacuum-close'],
-  'g3': ['gfx-diorama'], 'g4': ['gfx-console'],
+  'g3': ['gfx-diorama', 90, 20, 1420, 865], 'g4': ['gfx-console'],
   'pit-before': ['pit-before'], 'pit-shaft': ['pit-shaft'],
   'u1-level': ['u-level'], 'u1-close': ['u-levelClose'],
-  'u1-stack': ['u-exploded', 0, 130, 1400, 900],
-  'u2': ['u-cut'], 'u3': ['u-hollows', 0, 0, 1600, 830], 'u4': ['u-voxel', 0, 0, 1600, 820],
+  'u1-stack': ['u-exploded', 0, 0, 1320, 1100],
+  'u2': ['u-cut'], 'u3': ['u-hollows'], 'u4': ['u-voxel'],
 };
 const b = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const p = await b.newPage();

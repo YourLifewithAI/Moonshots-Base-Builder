@@ -2,7 +2,7 @@
 import { boot, openGame, buildBase, HERE } from './lib.mjs';
 
 const only = (process.argv[2] ?? 'level').split(',');
-const h = await boot({ port: 5201 });
+const h = await boot({ port: Number(process.env.PORT) || 5201 });
 await openGame(h, 'debug&nolock&seed=42&site=southpole&exp=robotic');
 await buildBase(h);
 await h.page.addStyleTag({ content: 'body * { visibility: hidden !important; } canvas { visibility: visible !important; }' });
