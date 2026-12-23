@@ -20,7 +20,7 @@ const info = await page.evaluate(async () => {
   return {
     images: imgs.length, broken: imgs.filter((i) => !i.naturalWidth).length,
     height: document.body.scrollHeight,
-    summaryBottom: Math.round(document.querySelector('header').getBoundingClientRect().bottom),
+    summaryBottom: Math.round((document.querySelector('header') ?? document.querySelector('.top')).getBoundingClientRect().bottom),
     overflowX: document.documentElement.scrollWidth - innerWidth,
     sections: [...document.querySelectorAll('section')].map((s) => [s.id, Math.round(s.offsetTop)]),
   };

@@ -14,3 +14,11 @@ They start a Vite server on the repo and drive the installed Google Chrome (path
 PORT=nnnn picks another port for gfx.mjs and under.mjs, so two can run at once.
 
 The words are in content.mjs. Edit them there, then run build.mjs (it needs img/).
+
+## Round two (`../round-2.html`)
+
+The words are in content2.mjs; `node webp2.mjs` then `node build2.mjs` make the page, and
+`node pageshot.mjs ../round-2.html shots/page` screenshots it. The other `r2-*` scripts draw one
+picture each (their first lines say how); some expect the unchanged game served on port 5312.
+`bench.mjs` and `bench/` are the speed test.
+

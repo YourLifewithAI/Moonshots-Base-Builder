@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOCK-UP: the Moon as a globe</title>
+<style>
+  :root { --ink900:#0e0f11; --ink800:#16181b; --ink700:#1e2125; --ink300:#8f969f; --ink200:#bcc2ca; --ink100:#dde1e6; --paper:#f5f7f9; --hair:rgba(245,247,249,.16); }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { background:#06070a; color:var(--ink100); font-family:'Helvetica Neue',Helvetica,Inter,Arial,system-ui,sans-serif; -webkit-font-smoothing:antialiased; overflow:hidden; width:1600px; height:900px; }
+  #app { position:relative; width:1600px; height:900px; overflow:hidden; }
+  .abs { position:absolute; }
+  canvas, svg.ov { position:absolute; left:0; top:0; display:block; width:1600px; height:900px; }
+  svg.ov { overflow:visible; }
+  .panel { position:absolute; background:rgba(22,24,27,.96); border:1px solid var(--hair); border-radius:3px; }
+  .cap { text-transform:uppercase; letter-spacing:.09em; font-weight:700; }
+  .dim { color:var(--ink300); }
+  .tagmock { position:absolute; left:20px; top:18px; font-size:13px; letter-spacing:.1em; color:#0e0f11; background:#f5d76e; padding:3px 9px; border-radius:2px; font-weight:800; }
+  .row { display:flex; align-items:center; gap:12px; min-height:30px; font-size:16px; color:var(--paper); }
+  .row .n { margin-left:auto; color:var(--ink300); font-size:14px; white-space:nowrap; }
+  .ic { width:24px; height:24px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .gbox { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%; color:#fff; font-size:14px; border:1.5px solid rgba(255,255,255,.9); }
+  svg text { font-family:'Helvetica Neue',Helvetica,Inter,Arial,system-ui,sans-serif; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="./r2-globe.page.js"></script>
+</body>
+</html>
