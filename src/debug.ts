@@ -283,6 +283,8 @@ function api(game: Game) {
     screenOf: (x: number, z: number, lift = 0) => game.debugScreenOf(x, z, lift),
     /** the terrain mesh's vertex colour nearest (x, z) */
     terrainColorAt: (x: number, z: number) => game.debugTerrainColor(x, z),
+    /** 1 where no craters or grain are drawn (cut rock, spoil, ink), 0 on natural ground */
+    terrainBareAt: (x: number, z: number) => game.debugTerrainBare(x, z),
     /** the drawn ground vs hf.sample: { vertex, max, mean } (m) */
     terrainError: () => game.debugTerrainError(),
     /** a structure's light: { glow (the windows' iGlow), powered } */

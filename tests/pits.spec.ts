@@ -15,8 +15,8 @@ const URL_DEBUG = '/?debug&seed=42&site=mare&exp=robotic';
 /** data/balance.ts PIT: t per m³ in place, the heap's share, rings no pit digs near */
 const T_PER_M3 = 1.5, HEAP = (0.7 * 1.5) / 1.3, PAD_RINGS = 3, ROAD_RINGS = 2;
 
-async function start(page: Page) {
-  await page.goto(URL_DEBUG);
+async function start(page: Page, url = URL_DEBUG) {
+  await page.goto(url);
   await page.waitForFunction(() => window.__game !== undefined);
   await page.evaluate(() => {
     const g = window.__game;
@@ -694,6 +694,175 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
     expect(r.floors.at(-1)).toBeGreaterThanOrEqual(0.45);
   });
 
+  test('an unfinished pit wears the floor tone on its deepest step, from the second bench on; a finished one keeps its walls', async ({ page }) => {
+    test.setTimeout(240_000);
+    await start(page);
+    // this pit's floor is 5 m down: dug in small steps, and looked at after each
+    const steps: any[] = await page.evaluate(() => {
+      const g = window.__game, out: any[] = [];
+      for (let i = 0; i <= 25; i++) {
+        P.dig(-60, 20, i ? 200 : 150, 2);
+        g.stepFrame(0.5);
+        const look = g.getPitLook();
+        out.push({ deep: g.getPits().pits[0].deep, floor: look.floor, ochre: look.ochre, dark: look.dark, floorDrawn: look.floorDrawn, pal: look.palette });
+      }
+      return out;
+    });
+    const lum = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    // the first bench is the only step there is: it stays the cut's own colour
+    expect(steps[0].deep).toBeLessThan(3);
+    expect(steps[0].ochre).toBeGreaterThan(0);
+    expect(steps[0].floor).toBe(0);
+    // from the second bench on there is always a floor to see, the flat one or the deepest step standing in for it
+    for (const st of steps.filter((s) => s.deep >= 4)) expect(st.floor, `at ${st.deep} m`).toBeGreaterThan(0);
+    // on the way down (4 m of 5) the deepest step, not the first, wears it: the first bench stays ochre, and the tone
+    // is darker than either bench
+    const under = steps.find((s) => s.deep >= 4 && s.deep < 5);
+    expect(under).toBeTruthy();
+    expect(under.ochre).toBeGreaterThan(0);
+    expect(under.dark).toBe(0);
+    expect(lum(under.floorDrawn)).toBeLessThan(0.9 * lum(under.pal.dark));
+    // down on its floor: the flat is the floor, and the step above it is a bench again
+    const done = steps.at(-1);
+    expect(done.deep).toBeGreaterThanOrEqual(5);
+    expect(done.floor).toBeGreaterThan(0);
+    expect(done.dark).toBeGreaterThan(0);
+    // nothing on screen keeps a tone that a fresh build of the same pit would not give it
+    const fresh: any = await page.evaluate(() => {
+      const g = window.__game;
+      g.loadBlob(g.saveBlob());
+      g.stepFrame(0.5);
+      return g.getPitLook();
+    });
+    expect([fresh.floor, fresh.ochre, fresh.dark]).toEqual([done.floor, done.ochre, done.dark]);
+  });
+
+  test('a deep pit on its way down tones only its deepest step: the benches above keep theirs', async ({ page }) => {
+    test.setTimeout(240_000);
+    // the south pole's plain ground: the floor is far below the second bench
+    await start(page, '/?debug&seed=42&site=southpole&exp=robotic');
+    const r = await page.evaluate(() => {
+      const g = window.__game;
+      for (let i = 0; i < 100 && !(g.getPits().pits[0]?.deep >= 8); i++) P.dig(-60, 20, 400, 1);
+      g.stepFrame(0.5);
+      return { deep: g.getPits().pits[0].deep, look: g.getPitLook() };
+    });
+    expect(r.deep).toBeGreaterThanOrEqual(8);
+    expect(r.deep).toBeLessThan(10);
+    expect(r.look.floor).toBeGreaterThan(0);
+    // the 3 to 5 m bench is above the deepest step
+    expect(r.look.dark).toBeGreaterThan(0);
+  });
+
+  test('a pit opened beside a finished one does not repaint the finished one', async ({ page }) => {
+    test.setTimeout(300_000);
+    await start(page);
+    const r = await page.evaluate(() => {
+      const g = window.__game;
+      for (let i = 0; i < 90; i++) P.dig(-160, 150, 500, 1);
+      g.stepFrame(0.5);
+      const B = g.getPits().pits[0];
+      // every corner of the first pit's cut, and the colour drawn there
+      const cut: [number, number, number, string][] = [];
+      const n = Math.ceil(B.R / 4) + 2, cx = Math.round((B.cx + 512) / 4), cz = Math.round((B.cz + 512) / 4);
+      for (let ix = cx - n; ix <= cx + n; ix++) for (let iz = cz - n; iz <= cz + n; iz++) {
+        const d = g.terrainSample(ix, iz).delta;
+        if (d < 0) cut.push([ix, iz, -d / 10, g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!.join()]);
+      }
+      // a second pit just west of it, dug past its first bench
+      for (let i = 0; i < 100 && !(g.getPits().pits[1]?.deep >= 4); i++) P.dig(B.cx - B.R - 8, B.cz, 500, 1);
+      g.stepFrame(0.5);
+      const A = g.getPits().pits[1];
+      // the first pit's deep corners that lie nearer the second's centre than their own, within its reach
+      const near = cut.filter(([ix, iz, d]) => {
+        const x = ix * 4 - 512, z = iz * 4 - 512, a = Math.hypot(x - A.cx, z - A.cz);
+        return d >= 3 && a < Math.hypot(x - B.cx, z - B.cz) && a <= A.R + 20;
+      }).length;
+      const changed = cut.filter(([ix, iz, , c]) => g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!.join() !== c).length;
+      return { first: B.deep, second: A.deep, near, changed };
+    });
+    expect(r.first).toBeGreaterThanOrEqual(5);
+    expect(r.second).toBeGreaterThanOrEqual(4);
+    expect(r.near).toBeGreaterThan(0);
+    expect(r.changed).toBe(0);
+  });
+
+  test('a pit being filled back keeps its walls in their benches\' tones', async ({ page }) => {
+    test.setTimeout(240_000);
+    await start(page);
+    const r = await page.evaluate(() => {
+      const g = window.__game;
+      for (let i = 0; i <= 25; i++) P.dig(-60, 20, i ? 200 : 150, 2);
+      g.stepFrame(0.5);
+      // the wall corners on the second bench (3 to 4 m down), and the colour drawn at each
+      const colour = (ix: number, iz: number) => g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!.join();
+      const walls: [number, number, number, string][] = [];
+      const box = g.getState().pits[0].box;
+      for (let iz = box[1]; iz <= box[3]; iz++) for (let ix = box[0]; ix <= box[2]; ix++) {
+        const t = g.terrainSample(ix, iz).delta;
+        if (t <= -30 && t >= -40) walls.push([ix, iz, t, colour(ix, iz)]);
+      }
+      // a little of its heap pushed back, set in the save (no hub here to haul it): the floor goes under the fill
+      const blob: any = g.saveBlob();
+      Object.assign((blob.version === 2 ? blob.player : blob.state).pits[0], { state: 'reclaiming', fill: 400 });
+      g.loadBlob(blob);
+      g.advanceGameSeconds(12);
+      g.stepFrame(0.5);
+      const q = g.getState().pits[0];
+      const kept = walls.filter(([ix, iz, t]) => g.terrainSample(ix, iz).delta === t);
+      return {
+        state: q.state, filled: q.filled, walls: kept.length,
+        repainted: kept.filter(([ix, iz, , c]) => colour(ix, iz) !== c).length,
+      };
+    });
+    expect(r.state).toBe('reclaiming');
+    expect(r.filled).toBeGreaterThan(0);
+    expect(r.walls).toBeGreaterThan(0);
+    expect(r.repainted).toBe(0);
+  });
+
+  test('ordering a Reclaim changes the pit\'s tones at once, as a load of the same save would', async ({ page }) => {
+    test.setTimeout(240_000);
+    await start(page);
+    const r = await page.evaluate(() => {
+      const g = window.__game;
+      P.excavator(); // (a hub whose units can push a heap back)
+      for (let i = 0; i < 40 && !(g.getPits().pits.find((q: any) => q.key.startsWith('dig:'))?.deep >= 4); i++) P.dig(-60, 20, 200, 2);
+      g.stepFrame(0.5);
+      const pit = g.getPits().pits.find((q: any) => q.key.startsWith('dig:'));
+      const why = g.reclaimWhy(pit.id), before = g.getPitLook().floor;
+      g.reclaimPit(pit.id);
+      g.advanceGameSeconds(1);
+      g.stepFrame(0.5);
+      const live = g.getPitLook().floor, state = g.getPits().pits.find((q: any) => q.id === pit.id).state;
+      g.loadBlob(g.saveBlob());
+      g.stepFrame(0.5);
+      return { deep: pit.deep, why, state, before, live, loaded: g.getPitLook().floor };
+    });
+    expect(r.why).toBe('');
+    expect(r.state).toBe('reclaiming');
+    expect(r.deep).toBeLessThan(5);
+    expect(r.live).toBeLessThan(r.before);
+    expect(r.live).toBe(r.loaded);
+  });
+
+  test('a finished pit whose floor lies part way down a bench keeps the dark bench above it', async ({ page }) => {
+    test.setTimeout(240_000);
+    await start(page);
+    const r = await page.evaluate(() => {
+      const g = window.__game;
+      const z = g.getZones().find((q: any) => q.kind === 'ilmenite');
+      P.dig(z.cx, z.cz, 9000, 20);
+      g.stepFrame(0.5);
+      return { deep: g.getPits().pits[0].deep, look: g.getPitLook() };
+    });
+    // the floor at 4 point something m is inside the second bench: its wall must not be painted as floor
+    expect(r.deep).toBeGreaterThan(4);
+    expect(r.deep).toBeLessThan(5);
+    expect(r.look.floor).toBeGreaterThan(0);
+    expect(r.look.dark).toBeGreaterThan(0);
+  });
+
   test('the pit look is baked into the chunks: a contour ring a bench, a tread and arrow on the ramp, a hatched heap, no draw call more', async ({ page }) => {
     test.setTimeout(240_000);
     await start(page);
@@ -711,6 +880,23 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
       dug = total;
       stages.push(st);
     }
+    // a corner deep in the cut and one up the heap are bare; ground with nothing dug round it is not, nor is the
+    // untouched ground right at the pit's rim
+    const marks = await page.evaluate(() => {
+      const g = window.__game;
+      const found: Record<'cut' | 'heap' | 'ground' | 'rim', number | null> = { cut: null, heap: null, ground: null, rim: null };
+      for (let ix = 80; ix <= 150; ix++) for (let iz = 100; iz <= 180; iz++) {
+        const d = g.terrainSample(ix, iz).delta, at = () => g.terrainBareAt(ix * 4 - 512, iz * 4 - 512);
+        const round: number[] = [];
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) round.push(g.terrainSample(ix + a, iz + b).delta);
+        if (d === 0 && round.every((v) => v === 0) && found.ground === null) found.ground = at();
+        if (d === 0 && round.some((v) => v < 0) && round.every((v) => v <= 0) && found.rim === null) found.rim = at();
+        if (d <= -40 && found.cut === null) found.cut = at();
+        if (d >= 10 && round.every((v) => v >= 10) && found.heap === null) found.heap = at();
+      }
+      return found;
+    });
+    expect(marks).toEqual({ cut: 1, heap: 1, ground: 0, rim: 0 });
     // a save and a load: the chunks are rebuilt from the grid and the pits' ramps, the look with them
     const r: any = await page.evaluate(() => {
       const g = window.__game;
@@ -729,8 +915,12 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
       expect(st.queued).toBe(0);
       // baked into the chunk's own buffers: still one mesh (one draw call) a chunk, more triangles in them
       expect(st.terrain.chunks).toBe(r.before.chunks);
+      // the ground's craters and grain are kept off the cut, the ramp, the spoil and the ink, and nowhere else
+      expect(st.terrain.unmarked).toBe(0);
+      expect(st.terrain.bare).toBeGreaterThan(0);
       expect(st.terrain.triangles).toBeGreaterThan(r.before.triangles);
     }
+    expect(r.before.bare).toBe(0);
     // the pit grows benches as it deepens
     expect(r.stages[0].look.levels.length).toBeGreaterThanOrEqual(1);
     expect(r.stages[2].look.levels.length).toBeGreaterThan(r.stages[0].look.levels.length);

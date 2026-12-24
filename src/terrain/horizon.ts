@@ -188,6 +188,7 @@ export class Horizon {
     for (let i = 0; i < verts; i++) {
       ground.color(pos[i * 3], pos[i * 3 + 2], pos[i * 3 + 1], nrm[i * 3 + 1], col, i * 3, fps[i], this.allCraters);
     }
+    geo.setAttribute('aBare', new THREE.BufferAttribute(new Float32Array(verts), 1));
     return facet(geo);
   }
 }

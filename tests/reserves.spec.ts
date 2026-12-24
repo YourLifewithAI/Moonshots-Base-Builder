@@ -314,8 +314,23 @@ test('a pit hemmed in on every side is BOXED IN: no faces, its words name what h
     for (let i = 0; i < 40 && g.getPits().pits.find((q: any) => q.id === p0.id)?.state !== 'boxed'; i++) H.dig(x, z, 800, 4);
     g.advanceGameSeconds(1);
     const p = g.getPits().pits.find((q: any) => q.id === p0.id);
-    return { labs, p0, p, alerts: H.alerts(), faces: g.faceCapacity(p.key) };
+    const alerts = H.alerts(), faces = g.faceCapacity(p.key);
+    g.stepFrame(0.5);
+    const before = g.getPitLook();
+    // bedrock opens under it and sticks too: the floor to reach is far below, the pit no deeper
+    g.completeTech('deepCoring');
+    g.completeTech('deepSounding');
+    g.advanceGameSeconds(12);
+    g.stepFrame(0.5);
+    const after = g.getPitLook(), deep = g.getPits().pits.find((q: any) => q.id === p0.id).deep;
+    return { labs, p0, p, alerts, faces, look: { deep, floor: before.floor, dark: before.dark, rock: after.floor, rockDark: after.dark } };
   });
+  // stopped part way down: its deepest step wears the floor's tone, and still does under the new floor
+  expect(a.look.deep).toBe(4);
+  expect(a.look.floor).toBeGreaterThan(0);
+  expect(a.look.dark).toBe(0);
+  expect(a.look.rock).toBeGreaterThan(0);
+  expect(a.look.rockDark).toBe(0);
   expect(a.labs).toBeGreaterThanOrEqual(11); // (a missing one's neighbours' setbacks still overlap)
   expect(a.p.state).toBe('boxed');
   expect(a.p.R).toBeLessThan(a.p0.R + 6);
@@ -337,9 +352,21 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
     const hub = H.hub('smelter', null, 0, -30, 30); // (its type sets the grade's process)
     g.finishConstruction();
     const qSpent = g.targetGrade(hub, key);
+    // the wall corners above the old floor in the deepest bench's band, and the colour drawn at each
+    g.stepFrame(0.5);
+    const colour = (ix: number, iz: number) => g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!.join();
+    const low = 2 * Math.floor(p.deep / 2 + 1e-6) * 10, walls: [number, number, number, string][] = [];
+    for (let iz = p.box[1]; iz <= p.box[3]; iz++) for (let ix = p.box[0]; ix <= p.box[2]; ix++) {
+      const t = -g.terrainSample(ix, iz).delta;
+      if (t >= low - 10 && t < low + 10 && t < Math.round(p.deep * 10)) walls.push([ix, iz, t, colour(ix, iz)]);
+    }
     g.completeTech('deepSounding');
     g.advanceGameSeconds(2);
     const reopened = H.pit(key);
+    // reopened and not yet cut into rock: the walls above the old floor keep their benches' tones
+    g.stepFrame(0.5);
+    const kept = walls.filter(([ix, iz, t]) => -g.terrainSample(ix, iz).delta === t);
+    const atReopen = { walls: kept.length, repainted: kept.filter(([ix, iz, , c]) => colour(ix, iz) !== c).length };
     const qRock = g.targetGrade(hub, key);
     const res = g.getReserves(d.id);
     // part way into bedrock: the floor not yet cut (flat, still at its old depth) is still drawn as floor
@@ -358,7 +385,7 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
     const midRock = { n: light.length, lightest: light[light.length - 1], floor: g.getPitLook().floor };
     for (let i = 0; i < 40 && H.pit(key).rockR !== undefined; i++) H.dig(d.x, d.z, 400, 2);
     g.advanceGameSeconds(1);
-    return { p, qSpent, reopened, qRock, res, midRock, done: H.pit(key), alerts: H.alerts(), centre: res.truth.centre };
+    return { p, qSpent, reopened, atReopen, qRock, res, midRock, done: H.pit(key), alerts: H.alerts(), centre: res.truth.centre };
   });
   expect(a.p.spent).toBe(true);
   // dug out: a smelter would dig it on at plain grade
@@ -368,6 +395,8 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
   expect(a.reopened.rockR).toBeCloseTo(a.p.R, 6);
   expect(a.reopened.rockTo).toBe(2);
   expect(a.res.bedrock).toBe(true);
+  expect(a.atReopen.walls).toBeGreaterThan(0);
+  expect(a.atReopen.repainted).toBe(0);
   // never the lighter tone of a bench (the floor tone is about 0.13 in linear light, the darkest bench about 0.2)
   expect(a.midRock.n).toBeGreaterThan(0);
   expect(a.midRock.lightest).toBeLessThan(0.16);

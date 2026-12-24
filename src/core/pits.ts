@@ -49,7 +49,7 @@ import {
   carvePit, decodeDelta, dumpHeap, encodeDelta, fillPit, heapRadius, lowerHeap, ownSamples, pitCells, pitRadius, stakeHeap, stakePit,
   type Blockers, type HeapShape, type PitShape,
 } from '../terrain/pitCarve';
-import { setPitLooks } from '../terrain/pitLook';
+import { hasFlatFloor, pitLooks, setPitLooks, toneKey } from '../terrain/pitLook';
 import {
   bedrockOre, cutGrade, cutoffQ, estimateOf, facesFor, gradeMult, looseRange, measureText, oreTruth, plainQ, processOf, profileOf,
   type OreEstimate, type OreTruth,
@@ -282,11 +282,13 @@ export function pitsStep(s: GameState, dt: number, mods?: Pick<Mods, 'pitBedrock
   const rock = (mods?.pitBedrockBenches ?? 0) * PIT.bench;
   let bl: Blockers | null = null;
   const carved = new Set<number>();
+  let reopened = false;
   for (const p of s.pits) {
     rateStep(p, dt);
     // bedrock benches (§8.5, §10.3): a dug-out or hemmed-in pit reopens to deepen
     if ((p.state === 'boxed' || p.state === 'exhausted') && p.anchor >= 0 && p.rockR === undefined && rock > (p.rock ?? 0) + 1e-9) {
       openRock(p, rock);
+      reopened = true;
     }
     if (p.state === 'reclaiming') {
       if (clock - p.at < PIT.everyS - 1e-9) continue;
@@ -326,7 +328,11 @@ export function pitsStep(s: GameState, dt: number, mods?: Pick<Mods, 'pitBedrock
     exhaustCheck(s, p);
     runningOut(s, p);
   }
-  if (!carved.size) return;
+  if (!carved.size) {
+    // (a new floor to reach changes the pit's tones before it is cut: terrain/pitLook.ts)
+    if (reopened && !virt) syncPitLooks(s, hf);
+    return;
+  }
   s.terrain.rev++;
   // a virtual site has no roads to regate and no cut to zone: its signature follows its radii
   if (virt) { hf.virtualSig = virtualSignature(s); return; }
@@ -678,10 +684,22 @@ function virtualRefusal(s: GameState, gx0: number, gz0: number, gx1: number, gz1
 /** The pits' ramps and floors for the chunk look (docs/19 S2b, terrain/pitLook.ts): the chunks that
  *  rebuild after this carve, or on a load, read them. A reclaimed pit has none (its ramp is filled). */
 function syncPitLooks(s: GameState, hf: Heightfield) {
-  setPitLooks(hf, (s.pits ?? []).filter((p) => p.anchor >= 0 && p.state !== 'reclaimed').map((p) => ({
-    id: p.id, cx: p.cx, cz: p.cz, R: p.R, ox: p.ox, oz: p.oz, ux: p.ux, uz: p.uz, A: p.A,
-    floor: floorDepth(s, p), loose: looseLayer(s, p), deep: p.deep,
-  })));
+  const was = new Map(pitLooks(hf).map((l) => [l.id, toneKey(l)]));
+  const looks = new Map((s.pits ?? []).filter((p) => p.anchor >= 0 && p.state !== 'reclaimed').map((p) => {
+    const floor = floorDepth(s, p), mine = new Set(ownSamples(hf, p.anchor, p.box, -1));
+    return [p.id, {
+      id: p.id, cx: p.cx, cz: p.cz, R: p.R, ox: p.ox, oz: p.oz, ux: p.ux, uz: p.uz, A: p.A,
+      floor, loose: looseLayer(s, p), deep: p.deep, mine,
+      // (a pit being filled back keeps its benches' tones: its floor goes under the fill)
+      floored: p.state === 'reclaiming' || hasFlatFloor(hf, p, mine, floor),
+    }] as const;
+  }));
+  setPitLooks(hf, [...looks.values()]);
+  // a pit's tones have changed in chunks this step may not have cut: the whole pit redraws
+  for (const p of s.pits ?? []) {
+    const before = was.get(p.id), now = looks.get(p.id);
+    if (before !== undefined && (!now || toneKey(now) !== before)) hf.carved.push(p.box[0] - 1, p.box[1] - 1, p.box[2], p.box[3]);
+  }
 }
 
 /** A pit's zone (§11.2): its cut and a cell round it, as explicit cells — never
@@ -899,6 +917,9 @@ export function startReclaim(s: GameState, pitId: number): string {
   p!.reclaimHub = reclaimHubFor(s, p!)!;
   p!.fill = 0;
   p!.filled = 0;
+  // (being filled back, it keeps its benches' tones from now on: terrain/pitLook.ts)
+  const hf = terrains.get(s);
+  if (hf && !hf.virtual) syncPitLooks(s, hf);
   return '';
 }
 

@@ -11,18 +11,41 @@
  *  three-step ramp instead — `ramp: 'building'` — so a form reads like the
  *  structure it will become.)
  *
+ *  The terrain's own material also wears the fine detail the grid cannot hold
+ *  (`detail`: craters and grain, terrain/groundDetail.ts): two texture lookups
+ *  a pixel, and the sun-side crater wall cut from the stored offsets, so it
+ *  turns with the key light. A vertex with `aBare` 1 wears none (cut rock,
+ *  spoil, ink); every geometry drawn with that material carries the attribute.
+ *
  *  Every material made here shares the program's source (three compiles it
  *  once per set of options), so the ground costs one or two programs. The
  *  `#define MBB_CEL` marker makes a compile error in it the cel programs'
  *  own fault: game.ts falls back to stock Lambert for all of them
  *  (materials.replaceCustom). */
 import * as THREE from 'three';
+import { BROAD, FINE, REACH, groundDetail } from '../terrain/groundDetail';
 import { celLightUniforms } from './celLighting';
+
+/** the fine layer is turned by this (cos, sin), so its repeats do not line up with the broad one's */
+const TURN: readonly [number, number] = [0.8, 0.6];
+/** how sharp a crater's edges are: 1 / the width of the step, in radii² */
+const EDGE = 12;
+
+/** a number as a GLSL float */
+const num = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 const VERT = /* glsl */`
 #define MBB_CEL
 varying vec3 vCol;
 varying vec3 vN;
+#ifdef CEL_DETAIL
+	uniform vec3 uLightDir;
+	attribute float aBare;
+	varying float vBare;
+	// where each layer's texture is read (xy broad, zw fine), and the way to the sun in each one's frame
+	varying vec4 vDetailUv;
+	varying vec4 vDetailSun;
+#endif
 void main() {
 	vec3 c = vec3( 1.0 );
 	#ifdef USE_COLOR
@@ -42,6 +65,14 @@ void main() {
 	#endif
 	vN = normalize( mat3( modelMatrix ) * n );
 	vCol = c;
+	#ifdef CEL_DETAIL
+		vec2 p = ( m * vec4( position, 1.0 ) ).xz;
+		const mat2 turn = mat2( ${num(TURN[0])}, ${num(TURN[1])}, ${num(-TURN[1])}, ${num(TURN[0])} );
+		vDetailUv = vec4( p / ${num(BROAD.tile)}, ( turn * p ) / ${num(FINE.tile)} );
+		vec2 sun = uLightDir.xz / max( length( uLightDir.xz ), 0.0001 );
+		vDetailSun = vec4( sun, turn * sun );
+		vBare = aBare;
+	#endif
 	gl_Position = projectionMatrix * viewMatrix * m * vec4( position, 1.0 );
 }
 `;
@@ -64,6 +95,25 @@ uniform vec3 uEmit;
 uniform float uOpacity;
 varying vec3 vCol;
 varying vec3 vN;
+#ifdef CEL_DETAIL
+	uniform sampler2D uDetailBroad;
+	uniform sampler2D uDetailFine;
+	varying float vBare;
+	varying vec4 vDetailUv;
+	varying vec4 vDetailSun;
+	// one layer: the tone noise, and a crater from its offset d (radii): a pale rim, a darker
+	// floor, the wall toward the sun in shade and the far wall lit
+	float detailLayer( vec4 t, vec2 sun ) {
+		vec2 d = ( t.rg - 0.5 ) * ${num(2 * REACH)};
+		float q = dot( d, d );
+		float along = dot( d, sun );
+		float inside = clamp( ( 1.0 - q ) * ${num(EDGE)} + 0.5, 0.0, 1.0 );
+		float rim = clamp( ( 1.49 - q ) * ${num(EDGE)} + 0.5, 0.0, 1.0 ) - inside;
+		float shade = clamp( ( q + 1.1 * along - 0.7 ) * ${num(EDGE)} + 0.5, 0.0, 1.0 );
+		float lit = clamp( ( q - 0.8 * along - 0.84 ) * ${num(EDGE)} + 0.5, 0.0, 1.0 );
+		return t.a - 0.5 + t.b * ( 0.075 * rim + inside * ( 0.14 * lit - 0.23 * shade - 0.05 ) );
+	}
+#endif
 void main() {
 	vec3 albedo = vCol;
 	#ifdef CEL_POSTER
@@ -73,6 +123,10 @@ void main() {
 		float t = lum * ${(1 / POSTER_STEP).toFixed(2)};
 		float r = fract( t );
 		albedo *= ( t - r + clamp( ( r - ${POSTER_EDGE[0]} ) * ${POSTER_EDGE[1]}, 0.0, 1.0 ) ) / t;
+	#endif
+	#ifdef CEL_DETAIL
+		albedo *= 1.0 + ( 1.0 - vBare ) * ( detailLayer( texture2D( uDetailBroad, vDetailUv.xy ), vDetailSun.xy )
+			+ detailLayer( texture2D( uDetailFine, vDetailUv.zw ), vDetailSun.zw ) );
 	#endif
 	float ndl = dot( normalize( vN ), uLightDir );
 	#ifdef CEL_BUILDING_RAMP
@@ -99,16 +153,19 @@ export function celSurface(name: string, params: {
   ramp?: 'ground' | 'building';
   /** the vertex colours' brightness in flat steps (the terrain and the horizon ring) */
   poster?: boolean;
+  /** craters and grain (the terrain's material: its geometry carries `aBare`) */
+  detail?: boolean;
   transparent?: boolean; depthWrite?: boolean;
   polygonOffset?: boolean; polygonOffsetFactor?: number; polygonOffsetUnits?: number;
 } = {}): THREE.ShaderMaterial {
-  const { tint = 0xffffff, emit = 0x000000, opacity = 1, ramp = 'ground', poster = false, ...rest } = params;
+  const { tint = 0xffffff, emit = 0x000000, opacity = 1, ramp = 'ground', poster = false, detail = false, ...rest } = params;
+  const textures = detail ? groundDetail() : null;
   const mat = new THREE.ShaderMaterial({
     name,
     vertexShader: VERT,
     fragmentShader: FRAG,
     ...rest,
-    defines: { ...(ramp === 'building' ? { CEL_BUILDING_RAMP: 1 } : {}), ...(poster ? { CEL_POSTER: 1 } : {}) },
+    defines: { ...(ramp === 'building' ? { CEL_BUILDING_RAMP: 1 } : {}), ...(poster ? { CEL_POSTER: 1 } : {}), ...(detail ? { CEL_DETAIL: 1 } : {}) },
     transparent: rest.transparent ?? opacity < 1,
     uniforms: {
       uLightDir: celLightUniforms.uLightDir,
@@ -120,6 +177,7 @@ export function celSurface(name: string, params: {
       uTint: { value: new THREE.Color(tint) },
       uEmit: { value: new THREE.Color(emit) },
       uOpacity: { value: opacity },
+      ...(textures ? { uDetailBroad: { value: textures.broad }, uDetailFine: { value: textures.fine } } : {}),
     },
   });
   mat.opacity = opacity; // (safe mode's unlit twin copies it)

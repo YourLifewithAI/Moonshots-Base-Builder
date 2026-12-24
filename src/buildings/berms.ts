@@ -97,6 +97,8 @@ export class Berms {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    // heaped spoil: no craters or grain on it (world/celSurface.ts)
+    g.setAttribute('aBare', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(1), 1));
     g.setIndex(idx);
     return facet(g);
   }

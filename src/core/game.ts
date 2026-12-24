@@ -2554,6 +2554,11 @@ export class Game {
     return this.chunks.colorAt(x, z);
   }
 
+  /** Whether the ground's craters and grain are kept off the grid corner nearest (x, z) (tests). */
+  debugTerrainBare(x: number, z: number) {
+    return this.chunks.bareAt(x, z);
+  }
+
   /** What the chunks hold of the pits' look: contour levels, ribbons, tones, the palette (tests, probes). */
   debugPitLook() {
     return lookInfo(this.hf);

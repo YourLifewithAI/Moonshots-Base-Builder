@@ -23,7 +23,7 @@ import { materials } from './materials';
 import { celSurface, celSurfaceFallback } from './celSurface';
 import { installCelBuildings } from '../buildings/celBuilding';
 
-materials.define('terrain', celSurface('cel-terrain', { vertexColors: true, poster: true }),
+materials.define('terrain', celSurface('cel-terrain', { vertexColors: true, poster: true, detail: true }),
   () => celSurfaceFallback({ vertexColors: true }));
 materials.define('rock', celSurface('cel-rock'), () => celSurfaceFallback());
 materials.define('ghost', celSurface('cel-ghost', {

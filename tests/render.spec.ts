@@ -73,6 +73,54 @@ async function warmPixels(page: Page, rect: { x0: number; y0: number; x1: number
   }, [png.toString('base64'), rect] as const);
 }
 
+test('the ground\'s craters are generated the same every time, and each texel holds only its own crater', async ({ page }) => {
+  await boot(page);
+  const r = await page.evaluate(async () => {
+    const D = await import('/src/terrain/groundDetail.ts');
+    return [D.BROAD, D.FINE].map((layer) => {
+      const craters = D.placeCraters(layer), texel = layer.tile / layer.size;
+      let closest = Infinity;
+      for (let i = 0; i < craters.length; i++) for (let j = i + 1; j < craters.length; j++) {
+        const a = craters[i], b = craters[j];
+        let dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+        dx = Math.min(dx, layer.tile - dx); dy = Math.min(dy, layer.tile - dy);
+        // the gap between the two rims' outer edges (1.3 radii), in texels
+        closest = Math.min(closest, (Math.hypot(dx, dy) - 1.3 * (a.r + b.r)) / texel);
+      }
+      const one = D.bakeLayer(layer), two = D.bakeLayer(layer);
+      let differ = 0;
+      for (let i = 0; i < one.length; i++) if (one[i] !== two[i]) differ++;
+      // every texel a crater covers holds its strength and its own offset from that crater's centre; no other has any
+      const at = (tx: number, ty: number) => ((((ty % layer.size) + layer.size) % layer.size) * layer.size
+        + (((tx % layer.size) + layer.size) % layer.size)) * 4;
+      let covered = 0, wrong = 0;
+      for (const c of craters) {
+        const out = 1.3 * c.r;
+        for (let ty = Math.floor((c.y - out) / texel); ty <= Math.ceil((c.y + out) / texel); ty++) {
+          for (let tx = Math.floor((c.x - out) / texel); tx <= Math.ceil((c.x + out) / texel); tx++) {
+            const dx = ((tx + 0.5) * texel - c.x) / c.r, dy = ((ty + 0.5) * texel - c.y) / c.r;
+            if (Math.hypot(dx, dy) > 1.3) continue;
+            const o = at(tx, ty), back = (v: number) => (v / 255 - 0.5) * 2 * D.REACH;
+            covered++;
+            if (one[o + 2] !== Math.round(c.k * 255) || Math.abs(back(one[o]) - dx) > 0.01 || Math.abs(back(one[o + 1]) - dy) > 0.01) wrong++;
+          }
+        }
+      }
+      let strong = 0;
+      for (let i = 2; i < one.length; i += 4) if (one[i] > 0) strong++;
+      return { n: craters.length, closest, differ, covered, wrong, strong };
+    });
+  });
+  for (const layer of r) {
+    expect(layer.n).toBeGreaterThan(10);
+    expect(layer.closest).toBeGreaterThan(4);
+    expect(layer.differ).toBe(0);
+    expect(layer.covered).toBeGreaterThan(1000);
+    expect(layer.wrong).toBe(0);
+    expect(layer.strong).toBe(layer.covered);
+  }
+});
+
 test('one renderer: forward rendering to an MSAA canvas, no post chain, no shadow map, the cel materials', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => { if (m.text().includes('THREE.WebGLProgram')) errors.push(m.text()); });

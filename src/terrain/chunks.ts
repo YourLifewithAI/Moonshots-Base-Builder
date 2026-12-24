@@ -77,6 +77,7 @@ export class TerrainChunks {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aBare', new THREE.BufferAttribute(new Float32Array(n * n), 1)); // (the ground's detail: all over)
     geo.setIndex(idx);
     geo.computeBoundingSphere();
     // the pits' look, baked into the chunk (a hook: terrain/pitLook.ts decorate)
@@ -165,17 +166,27 @@ export class TerrainChunks {
 
   /** The mesh's vertex colour at the grid corner nearest (x, z) (tests). */
   colorAt(x: number, z: number): [number, number, number] | null {
+    const v = this.cornerAt(x, z, 'color');
+    return v && [v[0].getX(v[1]), v[0].getY(v[1]), v[0].getZ(v[1])];
+  }
+
+  /** 1: no craters or grain at the grid corner nearest (x, z); 0: they are drawn there (tests). */
+  bareAt(x: number, z: number): number | null {
+    const v = this.cornerAt(x, z, 'aBare');
+    return v && v[0].getX(v[1]);
+  }
+
+  /** The named vertex attribute of that corner's chunk and the first vertex standing on the corner. */
+  private cornerAt(x: number, z: number, name: string): [THREE.BufferAttribute, number] | null {
     const gx = Math.round((x + MAP_M / 2) / CELL_M), gz = Math.round((z + MAP_M / 2) / CELL_M);
     const cx = Math.min(CHUNKS - 1, Math.floor(gx / CHUNK_CELLS)), cz = Math.min(CHUNKS - 1, Math.floor(gz / CHUNK_CELLS));
     const geo = this.meshes[cz * CHUNKS + cx]?.geometry;
-    const col = geo?.getAttribute('color');
+    const attr = geo?.getAttribute(name) as THREE.BufferAttribute | undefined;
     const pos = geo?.getAttribute('position');
-    if (!col || !pos) return null;
+    if (!attr || !pos) return null;
     const wx = gx * CELL_M - MAP_M / 2, wz = gz * CELL_M - MAP_M / 2;
     for (let i = 0; i < pos.count; i++) {
-      if (Math.abs(pos.getX(i) - wx) < 0.01 && Math.abs(pos.getZ(i) - wz) < 0.01) {
-        return [col.getX(i), col.getY(i), col.getZ(i)];
-      }
+      if (Math.abs(pos.getX(i) - wx) < 0.01 && Math.abs(pos.getZ(i) - wz) < 0.01) return [attr, i];
     }
     return null;
   }
@@ -222,16 +233,21 @@ export class TerrainChunks {
 
   /** Triangles, vertices, and whether the surface is faceted (probes). */
   info() {
-    let triangles = 0, vertices = 0;
+    let triangles = 0, vertices = 0, bare = 0, unmarked = 0;
     for (const m of this.meshes) {
       const g = m.geometry;
       vertices += g.getAttribute('position').count;
+      const mark = g.getAttribute('aBare');
+      if (!mark) unmarked++;
+      else for (let i = 0; i < mark.count; i++) if (mark.getX(i) > 0.5) bare++;
       triangles += (g.index ? g.index.count : g.getAttribute('position').count) / 3;
     }
     const mat = this.meshes[0].material as THREE.MeshLambertMaterial;
     return {
       material: mat.type, vertexColors: mat.vertexColors, faceted: !this.meshes[0].geometry.index,
       chunks: this.meshes.length, triangles, vertices,
+      /** vertices that wear no craters or grain (cut rock, spoil, ink), and chunks that say nothing either way */
+      bare, unmarked,
     };
   }
 }
