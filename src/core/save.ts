@@ -15,18 +15,21 @@ const KEY = 'mbb-save-v1';
  *  closes or reloads, or a background tab iOS kills, can be gone before the
  *  database write lands); the newer of it and the database wins at load */
 const SYNC_KEY = 'mbb-save-v1-sync';
-/** which page the slot belongs to: the last one to take a base up (land or
- *  load it), save it in the ordinary way, or erase it. An id per page, kept
- *  where a page that is going away can read it without waiting. */
+/** which page the slot belongs to: the last one to land or load a base, change
+ *  it, save it when asked, or erase it. An id per page, kept where a page that
+ *  is going away can read it without waiting. */
 const HOLDER_KEY = 'mbb-save-v1-holder';
 const PAGE = Math.random().toString(36).slice(2);
+/** the id could not be written (storage full): better to save than to guess */
+let unrecorded = false;
 
 export function claimSlot(): void {
-  try { localStorage.setItem(HOLDER_KEY, PAGE); } catch { /* storage unavailable */ }
+  try { localStorage.setItem(HOLDER_KEY, PAGE); unrecorded = false; } catch { unrecorded = true; }
 }
 
 /** false once another page has taken the slot (or while this one has not) */
 export function holdsSlot(): boolean {
+  if (unrecorded) return true;
   try { return localStorage.getItem(HOLDER_KEY) === PAGE; } catch { return true; }
 }
 

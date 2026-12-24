@@ -389,15 +389,14 @@ SaveBlob = {
   synchronous `localStorage` copy too (`mbb-save-v1-sync`); at load the newer
   `savedAt` wins. A page already hidden gets no second event, so an old tab
   closing later writes nothing. Touch mode also writes the copy on `pagehide`.
-- One page holds the slot: the last to land or load a base, save it (autosave,
-  the menu, Continue on the victory or verdict screen) or erase it, recorded in
-  `mbb-save-v1-holder`; a page
-  that finds the slot empty at boot takes it. On a computer a page that does
-  not hold it writes nothing as it goes behind another tab, closes or reloads,
-  so reloading an old tab does not stamp its old base over a newer one, and a
-  `?site=` start closed at once leaves the saved base alone. Autosave and the
-  menu still write from any page (two pages played side by side take turns).
-  Touch mode does not check.
+- One page holds the slot: the last to land or load a base, change it (any
+  queued action but pause, speed and putting an alert away), save it when
+  asked or erase it, recorded in `mbb-save-v1-holder`. On a computer a page
+  that does not hold it writes nothing as it goes behind another tab, closes
+  or reloads, so reloading an old tab does not stamp its old base over a newer
+  one, and a `?site=` start closed untouched leaves the saved base alone. The
+  autosave takes no hold and writes from any page, as before (two pages left
+  running write over each other). Touch mode does not check.
 - Load checks `state.version === 1` and rejects anything else; within
   version 1, `fillStateDefaults` fills what older saves lack. The Builder's
   state is `state.auto` (`schema: 1`: rules by id with on / threshold / cap /

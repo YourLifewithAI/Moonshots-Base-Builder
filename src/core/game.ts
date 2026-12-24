@@ -13,7 +13,7 @@ import { TIER_VIEW, type MapView } from '../data/lunarMap';
 import { BaseSim, PLAYER_MODE, ANY_SELECTION, type SimMode } from './baseSim';
 import { missionDay, missionDayAt, type AlertMsg, type GameState } from './state';
 import { canToggleCrew, effectiveDef, effectiveRates, waterReclaimFactor } from './mods';
-import { ActionQueue } from './actions';
+import { ActionQueue, type Action } from './actions';
 import {
   boardingShortfall, currentDay, refreshDerived, alert, logStampOf, missionLost, orderDelayS, settlersWelcome, type Mods,
   volleyTerms,
@@ -117,6 +117,10 @@ const GRID_RUNWAY_S = 180;
 const TOGGLE_KEYS = new Set([
   'Space', 'KeyT', 'KeyM', 'KeyI', 'Tab', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'KeyF', 'KeyH', 'Home',
 ]);
+
+/** what a player does that leaves the base as it was, so it does not make this page the one that saves it: the clock
+ *  (the menu and the pop-up cards pause it themselves) and putting an alert away */
+const TAKES_NO_SLOT = new Set<Action['kind']>(['setPaused', 'setSpeed', 'dismissAlert']);
 
 export class Game {
   /** the player's base: the sim (core/baseSim.ts) owns the state, the mods and the ground; this class owns the world, the input and the UI */
@@ -247,12 +251,7 @@ export class Game {
     // holds from the very first frame
     if (opts.safe) this.enableSafeMode(false, false);
     requestAnimationFrame((t) => this.frame(t));
-    void loadSave().then((file) => {
-      this.publishSaveSlot(file);
-      // an empty slot is this page's to take; a saved base stays another's until it is taken up (a ?site= start
-      // that closes at once must not stamp a fresh base over it)
-      if (!file) claimSlot();
-    });
+    void loadSave().then((file) => this.publishSaveSlot(file));
   }
 
   // ─────────────────────────── lifecycle ───────────────────────────
@@ -653,7 +652,7 @@ export class Game {
     });
     // going behind another tab, closing or reloading saves at once (`doSave`)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) void this.doSave(true);
+      if (document.hidden) void this.doSave('leaving');
     });
     // a victory or defeat overlay takes the screen: nothing half-placed underneath
     const overlayShown = (up: boolean) => { if (up && this.playing) this.cancelPlacement(); };
@@ -835,7 +834,7 @@ export class Game {
       },
     };
     this.touchCtl = new TouchControls(this.canvas, host);
-    window.addEventListener('pagehide', () => void this.doSave(true));
+    window.addEventListener('pagehide', () => void this.doSave('leaving'));
   }
 
   /** The pointer the ghost, the road tool and picking read, at a screen
@@ -1382,6 +1381,12 @@ export class Game {
     }
   }
 
+  /** Apply what the player queued. Changing the base makes this the page that saves as it leaves. */
+  private apply(acts: Action[]) {
+    if (acts.some((a) => !TAKES_NO_SLOT.has(a.kind))) claimSlot();
+    for (const a of acts) this.sim.apply(a);
+  }
+
   /** One frame of play. Camera and effects step at most 0.1 s,
    *  but game time takes up to 0.5 s of it, so a slow GPU still runs the clock
    *  at full speed (the tick loop's guard bounds the catch-up). */
@@ -1393,7 +1398,7 @@ export class Game {
     // actions first, every frame, so the UI feels immediate
     const acts = this.actions.drain();
     const counts = acts.length ? new Map(this.state.alerts.map((a) => [a.id, a.count])) : null;
-    for (const a of acts) this.sim.apply(a);
+    this.apply(acts);
     this.drain();
     if (counts) this.cueRefusals(counts);
 
@@ -1507,7 +1512,7 @@ export class Game {
     this.autosaveAcc += dt;
     if (this.autosaveAcc > AUTOSAVE_S) {
       this.autosaveAcc = 0;
-      void this.doSave();
+      void this.doSave('auto');
     }
   }
 
@@ -2255,15 +2260,17 @@ export class Game {
     };
   }
 
-  /** `leaving` (the page going behind another tab, closing or reloading): a synchronous copy too, which outlives a
-   *  page gone before the database write lands. On a computer a page that does not hold the slot writes nothing as it
-   *  leaves: a tab that another has since taken the base up in would stamp its old game over the newer one. */
-  async doSave(leaving = false) {
+  /** 'asked' (a landing, the menu, an update or touch reload, Continue on an end screen) takes the save slot for this
+   *  page. 'auto' (the minute's autosave) takes nothing, so a second window left idle cannot take it. 'leaving' (the page
+   *  going behind another tab, closing or reloading) writes a synchronous copy too, which outlives a page gone before
+   *  the database write lands; on a computer a page that does not hold the slot writes nothing then, or a tab left behind
+   *  would stamp its old game over a newer one. */
+  async doSave(why: 'asked' | 'auto' | 'leaving' = 'asked') {
     // a lost base is written once, at the moment of loss, and never again
     if (!this.playing || missionLost(this.state)) return;
-    if (!leaving) claimSlot();
-    else if (!this.opts.touch && !holdsSlot()) return;
-    await saveGame(this.saveBlob(), leaving);
+    if (why === 'asked') claimSlot();
+    else if (why === 'leaving' && !this.opts.touch && !holdsSlot()) return;
+    await saveGame(this.saveBlob(), why === 'leaving');
     $hasSave.set(true);
   }
 
@@ -2458,7 +2465,7 @@ export class Game {
   debugAdvance(gameSeconds: number) {
     // apply anything the UI/debug API queued this frame before ticking
     const acts = this.actions.drain();
-    for (const a of acts) this.sim.apply(a);
+    this.apply(acts);
     this.drain();
     let victory = false;
     let defeat = false;
