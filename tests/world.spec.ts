@@ -186,6 +186,8 @@ test('an old save made on foot (player.mode walk) loads in the command view', as
     const req = indexedDB.open('keyval-store');
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
+      // (the copy written as the page went is newer than the save being rewritten, and would win at load)
+      localStorage.removeItem('mbb-save-v1-sync');
       const tx = req.result.transaction('keyval', 'readwrite');
       const store = tx.objectStore('keyval');
       const get = store.get('mbb-save-v1');

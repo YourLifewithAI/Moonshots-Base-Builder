@@ -11,9 +11,9 @@ import type { GameState } from './state';
 import { moonFromState, type FactionId, type MoonState } from './moon';
 
 const KEY = 'mbb-save-v1';
-/** touch mode's synchronous copy, written as the page hides or goes away
- *  (iOS can kill a background tab before the database write lands); the
- *  newer of it and the database wins at load */
+/** the synchronous copy, written as the page hides or goes away (a page that
+ *  closes or reloads, or a background tab iOS kills, can be gone before the
+ *  database write lands); the newer of it and the database wins at load */
 const SYNC_KEY = 'mbb-save-v1-sync';
 
 export interface SaveBlob {

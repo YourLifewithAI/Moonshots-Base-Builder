@@ -909,6 +909,8 @@ test('alerts: conditions clear and snooze, events merge and fade, a click opens 
       const r = store.get('mbb-save-v1');
       r.onsuccess = () => res(r.result);
     });
+    // the copy the old page wrote as it went is newer than the save being rewritten, and would win at load
+    localStorage.removeItem('mbb-save-v1-sync');
     blob.state.alerts = [{ id: 900, text: 'BROWNOUT — night demand exceeds stored power', kind: 'crit', at: 100 }];
     delete blob.state.alertSnooze;
     store.put(blob, 'mbb-save-v1');

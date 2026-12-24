@@ -646,8 +646,12 @@ export class Game {
     window.addEventListener('blur', () => {
       this.buildCam.clearKeys();
     });
+    // going behind another tab, closing or reloading saves at once, with the
+    // synchronous copy: a database write started as the page goes need not land.
+    // (A page already hidden gets no second event, so closing an old tab later
+    // writes nothing over a newer game.)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.playing) void this.doSave(!!this.opts.touch);
+      if (document.hidden && this.playing) void this.doSave(true);
     });
     // a victory or defeat overlay takes the screen: nothing half-placed underneath
     const overlayShown = (up: boolean) => { if (up && this.playing) this.cancelPlacement(); };
@@ -2249,8 +2253,8 @@ export class Game {
     };
   }
 
-  /** `sync` (touch mode, the page going away): a synchronous copy too, which
-   *  outlives a tab the OS kills before the database write lands. */
+  /** `sync` (the page going away): a synchronous copy too, which outlives a
+   *  page closed, reloaded or killed before the database write lands. */
   async doSave(sync = false) {
     // a lost base is written once, at the moment of loss, and never again
     if (!this.playing || missionLost(this.state)) return;
@@ -2304,6 +2308,7 @@ export class Game {
     } else {
       this.startNew(siteId, expedition, faction); // (a short pre-roll, a second or so, needs no frames of its own)
     }
+    void this.doSave(); // in the slot from the moment it lands (the first autosave is a minute off)
   }
 
   /** The rival Moon-seconds a start plays before the player lands (each earlier landing steps its program up to it). */
