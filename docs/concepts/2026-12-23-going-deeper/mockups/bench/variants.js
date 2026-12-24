@@ -14,6 +14,11 @@ export const VARIANTS = [
   { id: 'lite-flat', name: 'Lite, no sun shadows', short: 'Lite flat', look: 'vacuum' },
 ];
 
+/** Looks the walk-around viewer offers that the speed test did not measure. */
+export const EXTRA = [
+  { id: 'richcel-low', name: 'Rich Cel, low sun', short: 'Rich Cel low sun', look: 'richCelLow' },
+];
+
 export async function loadAddons() {
   const pp = '/node_modules/three/examples/jsm/postprocessing/';
   const A = {};
@@ -151,7 +156,7 @@ function stripDetail(scene, look) {
 
 /** Set a variant up. Returns { draw, renderer, comp, light, scene, cam, def }. */
 export async function makeVariant(id, { scene, cam, info, addons, ratio, detail = true }) {
-  const def = VARIANTS.find((v) => v.id === id);
+  const def = [...VARIANTS, ...EXTRA].find((v) => v.id === id);
   if (!def) throw new Error('no variant ' + id);
   dropVariant(scene, cam);
   let comp = null, renderer;

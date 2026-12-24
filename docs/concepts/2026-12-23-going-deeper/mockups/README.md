@@ -22,3 +22,10 @@ The words are in content2.mjs; `node webp2.mjs` then `node build2.mjs` make the 
 picture each (their first lines say how); some expect the unchanged game served on port 5312.
 `bench.mjs` and `bench/` are the speed test.
 
+## Look around (`look-viewer/`)
+
+Run `npx vite --port 5325` in the project folder and open
+`http://127.0.0.1:5325/docs/concepts/2026-12-23-going-deeper/mockups/look-viewer/index.html`.
+Keys 1 to 6 switch looks over the same base. "Middle" is Rich Cel under a low sun; it has not been
+speed-tested, and neither has "Lite + glow". Night and pit light are rough guesses.
+

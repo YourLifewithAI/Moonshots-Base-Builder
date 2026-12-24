@@ -322,7 +322,9 @@ void celDetail(inout vec3 albedo, vec3 raw) {
 
 /** A copy of one of the game's cel materials. `ground` adds the detail above;
  *  `sun` (a direction) makes it receive the shadow map and turns the light there. */
-function celCopy(THREE, orig, { ground = null, sun = null }) {
+function celCopy(THREE, orig, { ground = null, sun = null, mix: low = null }) {
+  const n = (x) => x.toFixed(2);
+  const dim = low?.ground ?? 1, wall = low?.wall ?? 0.5, shade = low?.shade ?? [0.37, 0.40, 0.53];
   const m = orig.clone();
   const u = m.uniforms;
   let vs = orig.vertexShader, fs = orig.fragmentShader;
@@ -334,6 +336,8 @@ function celCopy(THREE, orig, { ground = null, sun = null }) {
     fs = swap(fs, 'void main() {', CEL_DETAIL + '\nvoid main() {');
     fs = swap(fs, 'float ndl = dot( normalize( vN ), uLightDir );', 'celDetail( albedo, vCol );\n\tfloat ndl = dot( normalize( vN ), uLightDir );');
   }
+  // lit windows by day, for the low-sun mix
+  if (building && low) vs = swap(vs, 'float g = clamp( win * powered * glow, 0.0, 1.0 );', `float g = clamp( win * powered * max( glow, ${n(low.windows)} ), 0.0, 1.0 );`);
   if (sun) {
     u.uLightDir.value.copy(sun);
     Object.assign(u, THREE.UniformsUtils.clone(THREE.UniformsLib.lights));
@@ -354,24 +358,24 @@ void main() {`);
     const lit = 'float sunlit = mix( 1.0, getShadowMask(), smoothstep( 0.02, 0.12, ndl ) );';
     fs = building
       ? swap(fs, 'gl_FragColor = vec4( vAlb * uLightFull * q + vEmit + ',
-        `${lit}\n\tvec3 face = vAlb * uLightFull;\n\tgl_FragColor = vec4( mix( face * min( q, 0.5 ) * vec3( 0.92, 0.95, 1.08 ), face * q, sunlit ) + vEmit + `)
+        `${lit}\n\tvec3 face = vAlb * uLightFull;\n\tgl_FragColor = vec4( mix( face * min( q, ${n(wall)} ) * vec3( 0.92, 0.95, 1.08 ), face * q, sunlit ) + vEmit + `)
       : swap(fs, GROUND_OUT,
-        `${lit}\n\tvec3 face = albedo * uTint * uLightFull;\n\tgl_FragColor = vec4( mix( face * min( q, 0.8 ) * vec3( 0.37, 0.40, 0.53 ), face * q, sunlit ) + uEmit, uOpacity );`);
+        `${lit}\n\tvec3 face = albedo * uTint * uLightFull * ${n(dim)};\n\tgl_FragColor = vec4( mix( face * min( q, 0.8 ) * vec3( ${shade.map(n).join(', ')} ), face * q, sunlit ) + uEmit, uOpacity );`);
   }
   m.vertexShader = vs; m.fragmentShader = fs;
-  m.customProgramCacheKey = () => `g1:${orig.name}:${!!ground}:${!!sun}`;
+  m.customProgramCacheKey = () => `g1:${orig.name}:${!!ground}:${!!sun}:${low ? 'low' : ''}`;
   m.needsUpdate = true;
   return m;
 }
 
 /** sun = false is build step one; sun = true adds step two, the sun shadows. */
-function richCelLook(ctx, sunShadows) {
+function richCelLook(ctx, sunShadows, low = null) {
   const { THREE, scene, cam, center, dir0, opts } = ctx;
   // the game's own pixel ratio, so these compare one to one with today's picture
   const r = makeRenderer(THREE, { shadows: sunShadows, type: THREE.PCFShadowMap, ratio: Math.min(window.devicePixelRatio, 1.5) });
   // today's sun azimuth; the elevation is the game's typical 42 degrees (earthshine as drawn at night)
   const az = Math.atan2(dir0.z, dir0.x), el = opts.night ? Math.asin(dir0.y) : 42 * Math.PI / 180;
-  const dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+  const dir = low ? rakingSun(THREE, cam, low.elev, low.offset) : new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
   const toSun = new THREE.Vector2(dir.x, dir.z).normalize();
   const ground = { ...ctx.uni, uToSun: { value: toSun } };
   const sun = sunShadows ? dir : null;
@@ -379,7 +383,7 @@ function richCelLook(ctx, sunShadows) {
   const copy = (o, opt) => {
     const orig = o.userData.__om;
     if (!orig.isShaderMaterial) return orig;
-    if (!copies.has(orig)) copies.set(orig, celCopy(THREE, orig, opt));
+    if (!copies.has(orig)) copies.set(orig, celCopy(THREE, orig, { ...opt, mix: low }));
     return copies.get(orig);
   };
   each(ctx, (o, k) => {
@@ -461,6 +465,9 @@ const LOOKS = {
   async richCel(ctx) { richCelLook(ctx, true); },
   /* A, step one only: ground detail and depth, no sun shadows. */
   async richCelFlat(ctx) { richCelLook(ctx, false); },
+  /* A middle way between A and B: Rich Cel's colours and ink under B's low sun, with longer
+     and deeper shadows, a darker ground and windows lit by day. */
+  async richCelLow(ctx) { richCelLook(ctx, true, { elev: 20, offset: 80, ground: 0.70, wall: 0.40, shade: [0.24, 0.26, 0.38], windows: 0.85 }); },
 
   /* B · Hard Vacuum — physical materials, one harsh sun, black shadows, AO and bloom. */
   async vacuum(ctx) {

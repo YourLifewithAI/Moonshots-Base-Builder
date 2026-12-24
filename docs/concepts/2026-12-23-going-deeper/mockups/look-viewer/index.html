@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Moonshots looks (mock-up)</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/src/ui/tokens.css" />
+  <style>
+    html, body { margin: 0; overflow: hidden; background: #000; }
+    #bar, #status, #help { position: fixed; z-index: 100000; font: 14px/1.4 system-ui, sans-serif; color: #eceae4; background: rgba(14, 15, 17, 0.88); border-radius: 8px; }
+    #bar { top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+    #bar button { font: 600 13px system-ui, sans-serif; color: #eceae4; background: #30333a; border: 0; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+    #bar button.on { background: #f2b134; color: #14120d; }
+    #bar button:disabled { opacity: 0.35; cursor: default; }
+    #bar i { width: 10px; }
+    #bar[hidden], #help[hidden] { display: none; }
+    #status { left: 50%; top: 45%; transform: translateX(-50%); padding: 14px 20px; font-size: 18px; }
+    #help { left: 10px; bottom: 10px; padding: 8px 12px; }
+  </style>
+</head>
+<body>
+  <canvas id="world"></canvas>
+  <div id="ui-root"></div>
+  <div id="bar"></div>
+  <div id="status">Starting</div>
+  <div id="help"><b>MOCK-UP.</b> Drag to move. Right-drag or Shift-drag to turn. Wheel to zoom. Night and pit light are rough guesses.</div>
+  <script type="module" src="./viewer.js"></script>
+</body>
+</html>
