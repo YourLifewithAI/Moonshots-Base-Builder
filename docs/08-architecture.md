@@ -393,7 +393,9 @@ SaveBlob = {
   of the game since it started (a shared Web Lock, and the last page's name in
   `mbb-save-v1-page`), and only for a base that is in the slot (loaded from
   it, or saved to it since it landed; a `?site=` start is not, until its first
-  autosave). With the game open twice, or without Web Locks, a page leaving
+  autosave). A page back from the back/forward cache no longer counts. An
+  ordinary save that lands in the database removes the older copy, so a clock
+  set back cannot rank it the newer. With the game open twice, or without Web Locks, a page leaving
   writes the database alone, as before; two open pages still save over each
   other. Touch mode does not check.
 - Load checks `state.version === 1` and rejects anything else; within

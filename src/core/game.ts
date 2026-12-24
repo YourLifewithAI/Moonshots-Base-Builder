@@ -2262,13 +2262,14 @@ export class Game {
     // a lost base is written once, at the moment of loss, and never again
     if (!this.playing || missionLost(this.state)) return;
     if (!leaving) this.inSlot = true;
-    await saveGame(this.saveBlob(), leaving && (!!this.opts.touch || (this.inSlot && onlyPage())));
+    // (a computer's ordinary save retires the copy an earlier leaving wrote; touch mode keeps its copies as before)
+    await saveGame(this.saveBlob(), leaving && (!!this.opts.touch || (this.inSlot && onlyPage())), !leaving && !this.opts.touch);
     $hasSave.set(true);
   }
 
   private async recordLoss() {
     const blob = this.saveBlob();
-    await saveGame(blob);
+    await saveGame(blob, false, !this.opts.touch);
     this.publishSaveSlot(blob);
   }
 

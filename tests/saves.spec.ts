@@ -164,6 +164,22 @@ test('a ?site= start over a saved base writes no copy over it', async ({ page })
   expect((await copy(page)).savedAt).toBe(saved.savedAt);
 });
 
+test('an ordinary save retires the older copy, so a clock set back cannot rank it the newer', async ({ page }) => {
+  await land(page);
+  await setHidden(page, true);
+  expect(await copy(page)).not.toBeNull();
+  await setHidden(page, false);
+  await page.evaluate(() => window.__game.save());
+  expect(await copy(page)).toBeNull();
+});
+
+test('a page brought back from the back/forward cache writes no copy', async ({ page }) => {
+  await land(page);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await setHidden(page, true);
+  expect(await copy(page)).toBeNull();
+});
+
 test('giving up a base erases it, the copy too', async ({ page }) => {
   await land(page);
   await build(page);

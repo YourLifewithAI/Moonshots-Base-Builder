@@ -26,6 +26,13 @@ let startedAlone = false;
  *  long as it lives, which the browser lets go of however the page ends. Where
  *  there is no Web Locks API it never counts as the only one. */
 export function announcePage(): void {
+  // a page brought back from the back/forward cache has been away: it can no longer say it is the only one, and the
+  // others must hear of it
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    startedAlone = false;
+    try { localStorage.setItem(PAGE_KEY, PAGE); } catch { /* no storage */ }
+  });
   navigator.locks?.request(PAGE_KEY, { mode: 'shared' }, async () => {
     // (lock, then name, then look: of two pages starting together, the one whose name stays sees the other's lock)
     localStorage.setItem(PAGE_KEY, PAGE);
@@ -94,12 +101,16 @@ export function stripForRivalSave(state: GameState): GameState {
   return s;
 }
 
-export async function saveGame(blob: SaveFile, sync = false): Promise<void> {
+/** `dropCopy`: once the database holds this save, remove the copy that was there when it began. That copy is the older
+ *  game whatever its time stamp says (a computer clock set back would rank it the newer). */
+export async function saveGame(blob: SaveFile, sync = false, dropCopy = false): Promise<void> {
   if (sync) {
     try { localStorage.setItem(SYNC_KEY, JSON.stringify(blob)); } catch { /* quota: the database copy only */ }
   }
+  const older = dropCopy ? localStorage.getItem(SYNC_KEY) : null;
   try {
     await set(KEY, JSON.parse(JSON.stringify(blob)));
+    if (older !== null && localStorage.getItem(SYNC_KEY) === older) localStorage.removeItem(SYNC_KEY);
   } catch {
     try { localStorage.setItem(KEY, JSON.stringify(blob)); } catch { /* storage unavailable */ }
   }
