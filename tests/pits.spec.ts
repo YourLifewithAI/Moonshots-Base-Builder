@@ -382,10 +382,15 @@ test('placement near and on a pit is refused with the words; grading refuses a p
     const reliefQueued = g.terrainRelief(hx, hz, hx + 4, hz + 4);
     for (let t = 0; t < 900 && (g.getState().gradeJobs ?? []).length; t += 5) { g.grantPower(5000); g.advanceGameSeconds(5); }
     const relief1 = g.terrainRelief(hx, hz, hx + 4, hz + 4);
+    // the levelled heap wears no craters or grain, nor does a building's pad; natural ground does
+    g.stepFrame(0.5);
+    const bareAt = (ix: number, iz: number) => g.terrainBareAt(ix * 4 - 512, iz * 4 - 512);
+    const home = g.getState().buildings[0];
+    const bare = { graded: bareAt(hx + 2, hz + 2), pad: bareAt(home.gx + 1, home.gz + 1), natural: bareAt(20, 20) };
     g.gradeAt(cx, cz);
     g.advanceGameSeconds(0);
     const alerts = g.getState().alerts.map((a: any) => a.text);
-    return { words: [...words], wrong, gradePit, gradeHeap, spent, queued, reliefQueued, relief0, relief1, alerts, deep: pit.deep };
+    return { words: [...words], wrong, gradePit, gradeHeap, spent, queued, reliefQueued, relief0, relief1, alerts, deep: pit.deep, bare };
   });
   expect(r.wrong).toEqual([]);
   const heads = r.words.map((w: string) => w.split(' — ')[0]);
@@ -405,6 +410,7 @@ test('placement near and on a pit is refused with the words; grading refuses a p
   expect(r.spent).toBeGreaterThan(40);
   expect(r.reliefQueued).toBeCloseTo(r.relief0, 6);
   expect(r.relief1).toBeLessThan(0.01);
+  expect(r.bare).toEqual({ graded: 1, pad: 1, natural: 0 });
 });
 
 test('road A* routes round a pit and never crosses it; the road tool stops at its rim', async ({ page }) => {
@@ -706,6 +712,11 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
         const look = g.getPitLook();
         out.push({ deep: g.getPits().pits[0].deep, floor: look.floor, ochre: look.ochre, dark: look.dark, floorDrawn: look.floorDrawn, pal: look.palette });
       }
+      // then wide on its floor: enough of the flat shows for the step above to be a bench again
+      P.dig(-60, 20, 8000, 20);
+      g.stepFrame(0.5);
+      const look = g.getPitLook();
+      out.push({ deep: g.getPits().pits[0].deep, floor: look.floor, ochre: look.ochre, dark: look.dark, floorDrawn: look.floorDrawn, pal: look.palette });
       return out;
     });
     const lum = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
@@ -736,6 +747,30 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
     });
     expect([fresh.floor, fresh.ochre, fresh.dark]).toEqual([done.floor, done.ochre, done.dark]);
   });
+
+  for (const [site, steps] of [['mare', 80], ['southpole', 160]] as const) {
+    test(`the floor tone never drops away as a pit grows (${site})`, async ({ page }) => {
+      test.setTimeout(400_000);
+      await start(page, `/?debug&seed=42&site=${site}&exp=robotic`);
+      // the ground wearing the floor tone, m², after every dig: through each new bench, and down on the floor
+      const areas: [number, number][] = await page.evaluate((n) => {
+        const g = window.__game, out: [number, number][] = [];
+        for (let i = 0; i < n; i++) {
+          P.dig(-60, 20, i < 20 ? 100 : 400, 1);
+          g.stepFrame(0.5);
+          const pit = g.getPits().pits[0];
+          if (pit?.deep >= 4) out.push([pit.deep, g.getPitLook().floorM2]);
+        }
+        return out;
+      }, steps);
+      expect(areas.length).toBeGreaterThan(20);
+      for (let i = 1; i < areas.length; i++) {
+        const [was, now] = [areas[i - 1][1], areas[i][1]];
+        if (was > 100) expect(now, `${areas[i][0]} m, after ${was.toFixed(0)} m²`).toBeGreaterThan(0.8 * was);
+      }
+      expect(areas.at(-1)![1]).toBeGreaterThan(150);
+    });
+  }
 
   test('a deep pit on its way down tones only its deepest step: the benches above keep theirs', async ({ page }) => {
     test.setTimeout(240_000);
@@ -794,15 +829,14 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
       const g = window.__game;
       for (let i = 0; i <= 25; i++) P.dig(-60, 20, i ? 200 : 150, 2);
       g.stepFrame(0.5);
-      // the wall corners on the second bench (3 to 4 m down), and the colour drawn at each
-      const colour = (ix: number, iz: number) => g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!.join();
-      const walls: [number, number, number, string][] = [];
+      // the wall corners on the second bench (3 to 4 m down)
+      const walls: [number, number, number][] = [];
       const box = g.getState().pits[0].box;
       for (let iz = box[1]; iz <= box[3]; iz++) for (let ix = box[0]; ix <= box[2]; ix++) {
         const t = g.terrainSample(ix, iz).delta;
-        if (t <= -30 && t >= -40) walls.push([ix, iz, t, colour(ix, iz)]);
+        if (t <= -30 && t >= -40) walls.push([ix, iz, t]);
       }
-      // a little of its heap pushed back, set in the save (no hub here to haul it): the floor goes under the fill
+      // some of its heap pushed back, set in the save (no hub here to haul it): the floor goes under the fill
       const blob: any = g.saveBlob();
       Object.assign((blob.version === 2 ? blob.player : blob.state).pits[0], { state: 'reclaiming', fill: 400 });
       g.loadBlob(blob);
@@ -812,13 +846,17 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
       const kept = walls.filter(([ix, iz, t]) => g.terrainSample(ix, iz).delta === t);
       return {
         state: q.state, filled: q.filled, walls: kept.length,
-        repainted: kept.filter(([ix, iz, , c]) => colour(ix, iz) !== c).length,
+        // (luminance, linear light: a bench is 0.24 and up, the floor's tone 0.13, a step handing over between them)
+        toned: kept.filter(([ix, iz]) => {
+          const c = g.terrainColorAt(ix * 4 - 512, iz * 4 - 512)!;
+          return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] < 0.22;
+        }).length,
       };
     });
     expect(r.state).toBe('reclaiming');
     expect(r.filled).toBeGreaterThan(0);
     expect(r.walls).toBeGreaterThan(0);
-    expect(r.repainted).toBe(0);
+    expect(r.toned).toBe(0);
   });
 
   test('ordering a Reclaim changes the pit\'s tones at once, as a load of the same save would', async ({ page }) => {
@@ -917,10 +955,11 @@ test('chunk rebuilds are throttled: one a frame, two a second; a debug advance r
       expect(st.terrain.chunks).toBe(r.before.chunks);
       // the ground's craters and grain are kept off the cut, the ramp, the spoil and the ink, and nowhere else
       expect(st.terrain.unmarked).toBe(0);
-      expect(st.terrain.bare).toBeGreaterThan(0);
+      expect(st.terrain.bare).toBeGreaterThan(r.before.bare);
       expect(st.terrain.triangles).toBeGreaterThan(r.before.triangles);
     }
-    expect(r.before.bare).toBe(0);
+    // (before any digging only the start base's levelled pads are bare)
+    expect(r.before.bare).toBeGreaterThan(0);
     // the pit grows benches as it deepens
     expect(r.stages[0].look.levels.length).toBeGreaterThanOrEqual(1);
     expect(r.stages[2].look.levels.length).toBeGreaterThan(r.stages[0].look.levels.length);

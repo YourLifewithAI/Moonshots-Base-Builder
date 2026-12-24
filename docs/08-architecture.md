@@ -100,6 +100,8 @@ src/
                           dumpHeap (volume-solved, monotone), stakes, pit cells, the sparse codec
     pitLook.ts            the pit's look baked into the chunks (docs/06 §9): bench bands and contours, the ramp's
                           tread and arrow, the heap's outline and hatch (`decorate`, `cutTone`)
+    groundDetail.ts       the ground's craters and grain: two tiling textures generated once at start-up
+                          (docs/06 §2.4)
     chunks.ts             8×8 render chunks, faceted, coloured by celGround, ≤4-chunk rebuilds; the pits'
                           rebuild queue (one a frame, two a second); the `decorate` hook (pitCarve.ts)
     celGround.ts          cel ground colour (site tint, relief, craters, deposits ×1.4) + facet()

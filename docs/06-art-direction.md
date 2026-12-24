@@ -170,9 +170,12 @@ two tiling textures (no image file) and looked up as the ground is drawn:
 
 A texel holds how far it is from its crater's heart, in radii, so the rim, the
 shaded wall toward the sun and the lit far wall are cut sharp at any size and
-turn with the key light (§3.2). No two craters of a layer touch. They lie on
-natural ground and graded pads; cut rock, the ramp, spoil, berms and ink wear
-none (the `aBare` vertex attribute), and safe mode draws none.
+turn with the key light (§3.2). Their copy of the light's direction turns at most
+2.5 rad a second, so where the sun's azimuth jumps at dawn they swing round over
+about a second instead of flipping. No two craters of a layer touch. They lie on
+natural ground only: levelled pads and graded spoil (the samples `padMask`
+marks), cut rock, the ramp, spoil heaps, berms and ink wear none (the `aBare`
+vertex attribute), and safe mode draws none.
 
 ### 2.5 Ghost and other fixed colours
 
@@ -680,7 +683,7 @@ pit rebuilds in about 40 ms.
 | Part | Look |
 |---|---|
 | Benches | the cut is split on the odd metres of depth (1, 3, 5 …, the mid-wall of each 2 m bench step) and coloured flat by band: **ochre `#c9a06a`** for odd bands, **dark ochre `#a7833f`** for even ones, band 0 keeping the ground's colour. The two are 32/255 of luminance apart at full tone and survive the ground's two steps and its 0.014 posterising by day and at night. Each bench below the first is drawn 5% darker (`PIT.shade.perBench`), never under 75% of its tone, so a deep pit reads deep |
-| Floor | `#8f7a5a`, darkened by the pit's depth: the pit's flat floor triangles and, until there are any, the deepest step of its own cut so far, from the second bench on (a pit with its floor, or being filled back, keeps its walls in their benches' tones). The floor is the darkest part of the cut and is clearly darker than the plain: 70% of the tone less 1.5% a metre of depth, never under 45% (`PIT.shade`; `floorShade`). Baked into the vertex colours, so safe mode shows it too |
+| Floor | `#8f7a5a`, darkened by the depth it stands for and clearly darker than the plain: 70% of the tone less 1.5% a metre, never under 45% (`PIT.shade`; `floorShade`). It is worn by the flat at the pit's floor depth, by the flat that bedrock benches have not yet taken of the floor before them, and, from the second bench on, by the bottom of the pit's own cut while it is being dug. The step above the bottom gives the tone up bit by bit as deeper samples show, and has lost all of it at 24 of them (`BOTTOM_SAMPLES`, about 400 m²), so the floor tone does not vanish when a floor or a new bench opens. A pit being filled back wears it only where its floor still shows. Baked into the vertex colours, so safe mode shows it too |
 | Contours | an ink ribbon `PIT.benchBand` 0.25 m wide, `PIT.contourLift` 0.05 m proud of the face, along every cut, in `#3a2c1a`: one ring per bench, so the ribbons' levels number the benches. The width is a world constant: about 3.7 px at the home zoom, under 1 px at 830 m, where the palette carries the bench |
 | Ramp | a causeway the sim leaves standing (1:4, `rampHalfW` 4.5 m either side of its line), drawn as a lighter tread `#dcc48e` edged in contour ink, carrying an arrow (`#141618`, a shaft and a head at most 14 m long, lifted 0.07 m) pointing down the ramp; a tread under 4.5 m has none |
 | Heap | `#6f665c`, outlined in `#2b2722` where it is 0.5 m high (`heapFootH`) and cross-hatched in `#43392f` every 3.6 m along the world diagonals (`hatchM`, `hatchW` 0.13), continuous across triangles and chunks; graded spoil is plain ground again |

@@ -994,3 +994,70 @@ test('without WebGL2 the page says what the game needs instead of staying blank'
     await browser.close();
   }
 });
+
+test('the craters are drawn on the ground: switched off, the picture changes', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => window.__game.setPaused(true));
+  await frames(page, 5);
+  const shot = async (craters: boolean) => {
+    await g(page, 'groundCraters', craters);
+    await frames(page, 3);
+    return (await page.screenshot()).toString('base64');
+  };
+  const on = await shot(true), again = await shot(true), off = await shot(false);
+  /** pixels whose brightness differs by more than 6/255 */
+  const differ = (a: string, b: string) => page.evaluate(async ([x, y]) => {
+    const read = async (b64: string) => {
+      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+      ctx.drawImage(bmp, 0, 0);
+      return ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+    };
+    const p = await read(x), q = await read(y);
+    let n = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      const d = 0.3 * (p[i] - q[i]) + 0.59 * (p[i + 1] - q[i + 1]) + 0.11 * (p[i + 2] - q[i + 2]);
+      if (Math.abs(d) > 6) n++;
+    }
+    return n / (p.length / 4);
+  }, [a, b] as const);
+  const still = await differ(on, again), gone = await differ(on, off);
+  expect(gone).toBeGreaterThan(0.01);
+  expect(gone).toBeGreaterThan(10 * still);
+});
+
+test('at the south pole the craters\' light swings round at dawn instead of flipping', async ({ page }) => {
+  await boot(page, 'southpole');
+  const r = await page.evaluate(() => {
+    const g = window.__game;
+    g.holdHazards(true);
+    g.advanceGameSeconds(720 - 8 - Math.floor(g.getState().simTime)); // (eight seconds before the lunar day ends)
+    for (let i = 0; i < 40; i++) g.stepFrame(0.1);
+    const az = (x: number, z: number) => Math.atan2(z, x);
+    const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+    let keyWas: number | null = null, craterWas = 0, keyStep = 0, craterStep = 0;
+    for (let i = 0; i < 600; i++) {
+      g.stepFrame(1 / 60);
+      const s = g.detailSun();
+      const key = az(s.key[0], s.key[2]), crater = az(s.craters[0], s.craters[1]);
+      if (keyWas !== null) {
+        keyStep = Math.max(keyStep, turn(keyWas, key));
+        craterStep = Math.max(craterStep, turn(craterWas, crater));
+      }
+      keyWas = key; craterWas = crater;
+    }
+    const s = g.detailSun();
+    return { keyStep, craterStep, behind: turn(az(s.key[0], s.key[2]), az(s.craters[0], s.craters[1])), t: g.getState().simTime };
+  });
+  expect(r.t).toBeGreaterThan(720);
+  expect(r.keyStep).toBeGreaterThan(2);
+  expect(r.craterStep).toBeLessThan(2.5 / 60 + 1e-6);
+  expect(r.behind).toBeLessThan(0.01);
+  // and it is that light the ground's program shades the craters from
+  const wired = await page.evaluate(async () => {
+    const [{ materials }, { celLightUniforms }] = await Promise.all([import('/src/world/materials.ts'), import('/src/world/celLighting.ts')]);
+    const m = materials.get('terrain') as any;
+    return /vDetailSun = vec4\(\s*uDetailSun/.test(m.vertexShader) && m.uniforms.uDetailSun === celLightUniforms.uDetailSun;
+  });
+  expect(wired).toBe(true);
+});

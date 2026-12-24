@@ -81,12 +81,12 @@ export const floorShade = (depth: number): number => Math.max(PIT.shade.floorMin
 
 const shaded = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
 
-/** the depth of the deepest whole bench a pit can have cut: its benches lie whole benches down, so a depth in between
- *  (the ramp's, or the floor's) adds no step of its own */
-const lowestBench = (deep: number): number => PIT.bench * Math.floor(deep / PIT.bench + EPS);
+/** how many samples that show (4 m apart) a new, deeper level needs before the step above has wholly lost the floor
+ *  tone: about 400 m² of drawn floor */
+export const BOTTOM_SAMPLES = 24;
 
 /** what of a pit decides the tones of its whole cut: when it changes, every chunk the pit is in redraws */
-export const toneKey = (l: PitLook): string => `${lowestBench(l.deep)}|${l.floored}|${l.floor}|${l.loose}|${l.deep < l.loose - 0.05}`;
+export const toneKey = (l: PitLook): string => `${l.floor}|${l.loose}|${l.rock}|${l.filling}|${l.bottom.join(',')}`;
 
 // ───────────────────────────── what core/pits.ts tells the look ─────────────────────────────
 
@@ -99,13 +99,16 @@ export interface PitLook {
   ox: number; oz: number; ux: number; uz: number; A: number;
   /** the floor's depth, m below the ground, and the deepest sample so far */
   floor: number; deep: number;
-  /** a flat floor lies at that depth (`hasFlatFloor`), or the pit is being filled back: else its deepest step
-   *  stands in for the floor */
-  floored: boolean;
   /** the grid samples of its own cut (core/pits.ts): a neighbour's ground is never toned as this pit's */
   mine: ReadonlySet<number>;
+  /** the depths of the deepest of those samples (`bottomDepths`), m, deepest first: what wears the floor tone */
+  bottom: readonly number[];
+  /** being filled back: its floor goes under the fill and its walls keep their benches' tones */
+  filling: boolean;
   /** the loose layer's depth: the floor before any bedrock benches */
   loose: number;
+  /** the bedrock already cut under it, m: `loose + rock` is where the floor lay before the benches open now */
+  rock: number;
 }
 
 const looks = new WeakMap<Heightfield, readonly PitLook[]>();
@@ -122,6 +125,20 @@ function depthOf(hf: Heightfield, k: number): number {
   return d === 0 || hf.padMask[k] ? 0 : -d / 10;
 }
 
+/** The depths of a cut's deepest samples that show (not under the ramp's tread, which is drawn over them),
+ *  `BOTTOM_SAMPLES` of them at most, deepest first. */
+export function bottomDepths(hf: Heightfield, pit: {
+  ox: number; oz: number; ux: number; uz: number; A: number; deep: number;
+}, mine: Iterable<number>): number[] {
+  const foot = treadFoot(pit), all: number[] = [];
+  for (const k of mine) {
+    const dx = (k % N) * CELL_M - HALF - pit.ox, dz = Math.floor(k / N) * CELL_M - HALF - pit.oz;
+    const a = dx * pit.ux + dz * pit.uz, p = dz * pit.ux - dx * pit.uz;
+    if (Math.abs(p) > PIT.rampHalfW + 0.5 || a > pit.A + 0.5 || a < foot - 0.5) all.push(depthOf(hf, k));
+  }
+  return all.sort((a, b) => b - a).slice(0, BOTTOM_SAMPLES);
+}
+
 /** The depth at a point, on the terrain's own triangulation (`a c b`, `b c d`: chunks.ts `surfaceAt`). */
 export function depthAtPoint(hf: Heightfield, x: number, z: number): number {
   const fx = (x + HALF) / CELL_M, fz = (z + HALF) / CELL_M;
@@ -134,32 +151,6 @@ export function depthAtPoint(hf: Heightfield, x: number, z: number): number {
 
 /** where the ramp's tread ends, m along its line (its top is at `A`) */
 const treadFoot = (l: { A: number; deep: number }) => l.A - Math.max(l.deep, 1) * PIT.rampRun - 2;
-
-/** Is any floor drawn in the pit: a triangle of the grid with all three corners its own and `floor` m down, not wholly
- *  under the ramp's tread? A pit that has just got that deep may have none yet (too small a radius, or the flat is the
- *  ramp's). */
-export function hasFlatFloor(hf: Heightfield, pit: {
-  box: readonly number[]; ox: number; oz: number; ux: number; uz: number; A: number; deep: number;
-}, mine: ReadonlySet<number>, floor: number): boolean {
-  if (!(floor > 0)) return false;
-  const [x0, z0, x1, z1] = pit.box;
-  const down = (k: number) => mine.has(k) && depthOf(hf, k) >= floor - 0.05;
-  const foot = treadFoot(pit);
-  // a corner the tread does not cover, by enough to leave something to see
-  const clear = (k: number) => {
-    const dx = (k % N) * CELL_M - HALF - pit.ox, dz = Math.floor(k / N) * CELL_M - HALF - pit.oz;
-    const a = dx * pit.ux + dz * pit.uz, p = dz * pit.ux - dx * pit.uz;
-    return Math.abs(p) > PIT.rampHalfW + 0.5 || a > pit.A + 0.5 || a < foot - 0.5;
-  };
-  for (let iz = Math.max(0, z0 - 1); iz < Math.min(MAP_CELLS, z1 + 1); iz++) {
-    for (let ix = Math.max(0, x0 - 1); ix < Math.min(MAP_CELLS, x1 + 1); ix++) {
-      // the cell's two triangles (terrain/chunks.ts): a, c, b and b, c, d
-      const a = iz * N + ix, b = a + 1, c = a + N, d = c + 1;
-      for (const t of [a, d]) if (down(t) && down(b) && down(c) && (clear(t) || clear(b) || clear(c))) return true;
-    }
-  }
-  return false;
-}
 
 /** The palette colour a sample wears at its own depth (null: plain ground). */
 export function cutTone(hf: Heightfield, ix: number, iz: number): Rgb | null {
@@ -198,12 +189,13 @@ export function outlineOf(hf: Heightfield, cx: number, cz: number, rMax: number,
 
 // ───────────────────────────── polygons ─────────────────────────────
 
-/** a polygon corner: position, the ground's own colour, and the depth (m) */
-interface V { x: number; y: number; z: number; r: number; g: number; b: number; d: number }
+/** a polygon corner: position, the ground's own colour, the depth (m), and the ground's own `aBare` */
+interface V { x: number; y: number; z: number; r: number; g: number; b: number; d: number; bare: number }
 
 const lerpV = (a: V, b: V, t: number): V => ({
   x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t,
   r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, d: a.d + (b.d - a.d) * t,
+  bare: a.bare + (b.bare - a.bare) * t,
 });
 
 interface Cut { inn: V[]; out: V[]; p: V | null; q: V | null }
@@ -251,7 +243,7 @@ class Buf {
   /** 1: the ground's craters and grain are not drawn here (world/celSurface.ts `aBare`) */
   bare: number[] = [];
   get verts() { return this.pos.length / 3; }
-  vert(x: number, y: number, z: number, c: Rgb, n: readonly number[], bare: 0 | 1) {
+  vert(x: number, y: number, z: number, c: Rgb, n: readonly number[], bare: number) {
     this.bare.push(bare);
     this.pos.push(x, y, z);
     this.col.push(c[0], c[1], c[2]);
@@ -267,6 +259,8 @@ interface ChunkLook {
   levels: number[]; contour: number; edge: number; foot: number; hatch: number; arrow: number;
   /** pieces wearing each tone */
   ochre: number; dark: number; floor: number; tread: number; heap: number;
+  /** the ground wearing the floor tone, m² (a part-toned piece counts by its share) */
+  floorM2: number;
   /** triangles drawn now */
   tris: number;
   /** the brightest floor tone written (linear), null where the chunk has no floor */
@@ -284,14 +278,14 @@ function chunkStats(hf: Heightfield): Map<number, ChunkLook> {
 /** What the chunks hold now: the bench levels the contours are laid at (the union over chunks), ribbon counts, tone counts. */
 export function lookInfo(hf: Heightfield) {
   const levels = new Set<number>();
-  const sum = { chunks: 0, contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, tread: 0, heap: 0, tris: 0 };
+  const sum = { chunks: 0, contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, floorM2: 0, tread: 0, heap: 0, tris: 0 };
   let floorTone: Rgb | null = null;
   for (const c of chunkStats(hf).values()) {
     sum.chunks++;
     if (c.floorTone && (!floorTone || c.floorTone[1] > floorTone[1])) floorTone = c.floorTone;
     for (const l of c.levels) levels.add(l);
     sum.contour += c.contour; sum.edge += c.edge; sum.foot += c.foot; sum.hatch += c.hatch; sum.arrow += c.arrow;
-    sum.ochre += c.ochre; sum.dark += c.dark; sum.floor += c.floor; sum.tread += c.tread; sum.heap += c.heap; sum.tris += c.tris;
+    sum.ochre += c.ochre; sum.dark += c.dark; sum.floor += c.floor; sum.floorM2 += c.floorM2; sum.tread += c.tread; sum.heap += c.heap; sum.tris += c.tris;
   }
   const srgb = (c: Rgb) => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace).convertLinearToSRGB()
     .toArray().map((v) => Math.round(v * 255)) as [number, number, number];
@@ -383,9 +377,10 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
     return geo;
   }
   const P = pos.array as Float32Array, C = col.array as Float32Array, Nm = nrm.array as Float32Array;
+  const Ba = geo.getAttribute('aBare')!.array as Float32Array;
   const pits = pitLooks(hf);
   const arrows = new Map<PitLook, Half[][]>();
-  const stat: ChunkLook = { levels: [], contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, tread: 0, heap: 0, tris: 0, floorTone: null };
+  const stat: ChunkLook = { levels: [], contour: 0, edge: 0, foot: 0, hatch: 0, arrow: 0, ochre: 0, dark: 0, floor: 0, floorM2: 0, tread: 0, heap: 0, tris: 0, floorTone: null };
   const seen = new Set<number>();
   const ground = new Buf(), decal = new Buf();
   const halfW = PIT.benchBand / 2;
@@ -395,7 +390,7 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
     if (!valid(poly)) return;
     for (let i = 1; i < poly.length - 1; i++) {
       for (const v of [poly[0], poly[i], poly[i + 1]]) {
-        b.vert(v.x + n[0] * lift, v.y + n[1] * lift, v.z + n[2] * lift, c ?? [v.r, v.g, v.b], n, c ? 1 : 0);
+        b.vert(v.x + n[0] * lift, v.y + n[1] * lift, v.z + n[2] * lift, c ?? [v.r, v.g, v.b], n, c ? 1 : v.bare);
       }
     }
   };
@@ -432,7 +427,12 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
 
   /** the cut's bands: a piece split on every odd metre it spans, each part flat in its band's tone; the ground's own (band 0) is returned */
   const bands = (poly: V[], n: readonly number[], own: PitLook | null, ours: boolean): V[][] => {
-    const floor = own?.floor ?? 0, loose = own?.loose ?? 0, deep = own?.deep ?? 0, floored = own?.floored ?? true;
+    const floor = own?.floor ?? 0;
+    // the depths a floor lies or has lain at, shallowest first: the loose layer's, the bedrock cut so far, today's
+    const floors = own ? [own.loose, own.loose + own.rock, floor].filter((f) => f > 0).sort((a, b) => a - b) : [];
+    // (the bottom stands in for the floor only on the pit's own cut, once it is two benches down, never one being
+    // filled back)
+    const bottom = ours && own && !own.filling && own.deep >= 2 * PIT.bench - EPS ? own.bottom : null;
     const rest: V[][] = [];
     let cur = poly;
     let dmin = Infinity, dmax = -Infinity;
@@ -443,22 +443,45 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
       for (const v of piece) { mean += v.d / piece.length; lo = Math.min(lo, v.d); hi = Math.max(hi, v.d); }
       const band = benchOf(mean);
       if (band <= 0) { rest.push(piece); return; }
-      let c: Rgb;
-      // the floor: the cut at its floor depth; the flat that bedrock benches have not yet taken of the floor before
-      // them; and, until a flat floor lies at its floor depth, the deepest step of its own cut, once there is a step
-      // above it (else the bottom can be the lightest one). A pit with its floor keeps its walls in their benches'
-      // tones, and in bedrock benches begun from the old floor only what lies below that counts as the bottom
+      // the floor tone, all of it on the flat at the pit's floor depth and on the flat that bedrock benches have not
+      // yet taken of an earlier floor. From the second bench on, the bottom of the pit's own cut wears it too,
+      // and the step above gives it up bit by bit as the samples deeper than it reach `BOTTOM_SAMPLES`: so a floor
+      // that has just opened, or a new bench, takes the tone over without it ever vanishing
+      const flat = hi - lo <= 0.05;
       const atFloor = floor > 0 && lo >= floor - 0.05;
-      const oldFloor = loose > 0 && loose < floor && hi - lo <= 0.05 && lo >= loose - 0.05;
-      const lowest = benchOf(lowestBench(deep));
-      const belowOld = floor <= loose + 0.05 || deep < loose - 0.05 || lo >= loose - 0.05;
-      const bottom = ours && !floored && lowest >= 2 && band >= lowest && belowOld;
-      if (atFloor || oldFloor || bottom) {
-        c = shaded(PALETTE.floor, floorShade(atFloor ? floor : bottom ? lowestBench(deep) : mean));
+      // (filled back up to that depth, a flat there is the fill and not the old floor)
+      const oldFloor = flat && !(own?.filling && (own.bottom[0] ?? 0) <= lo + 0.05)
+        && floors.some((f) => f < floor - 0.05 && Math.abs(lo - f) <= 0.05);
+      // the depth this piece stands for: its own on the flat, else its bench's. Nothing above a floor is below it, so
+      // the samples on that floor count against a wall there, whether it is still today's floor or an earlier one:
+      // opening bedrock benches repaints nothing until something is cut
+      const at = flat ? lo : Math.max(lo, PIT.bench * band);
+      const level = floors.find((f) => f >= hi - 0.05);
+      const under = level !== undefined ? Math.min(at, level - 0.1) : at;
+      let w = atFloor || oldFloor ? 1 : 0;
+      if (!w && bottom && band >= 2) {
+        let deeper = 0;
+        while (deeper < bottom.length && bottom[deeper] > under + 0.05) deeper++;
+        w = 1 - deeper / BOTTOM_SAMPLES;
+      }
+      let c = band % 2 === 1 ? shaded(PALETTE.ochre, benchShade(band)) : shaded(PALETTE.dark, benchShade(band));
+      if (w > 0) {
+        const f = shaded(PALETTE.floor, floorShade(atFloor ? floor : at));
+        c = [c[0] + (f[0] - c[0]) * w, c[1] + (f[1] - c[1]) * w, c[2] + (f[2] - c[2]) * w];
+        // (shoelace on the ground plane, m²)
+        let twice = 0;
+        for (let i = 0; i < piece.length; i++) {
+          const p = piece[i], q = piece[(i + 1) % piece.length];
+          twice += p.x * q.z - q.x * p.z;
+        }
+        stat.floorM2 += w * Math.abs(twice) / 2;
+      }
+      if (w >= 0.5) {
         stat.floor++;
-        if (!stat.floorTone || c[1] > stat.floorTone[1]) stat.floorTone = c;
-      } else if (band % 2 === 1) { c = shaded(PALETTE.ochre, benchShade(band)); stat.ochre++; }
-      else { c = shaded(PALETTE.dark, benchShade(band)); stat.dark++; }
+        // (a part-toned step is not the floor's own tone)
+        if (w > 1 - EPS && (!stat.floorTone || c[1] > stat.floorTone[1])) stat.floorTone = c;
+      } else if (band % 2 === 1) stat.ochre++;
+      else stat.dark++;
       emit(ground, piece, c, n);
     };
     // the levels 1, 3, 5 … strictly above the lowest corner, up to (and with) the highest
@@ -569,7 +592,7 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
       const k0 = (gz0 + iz) * N + gx0 + ix;
       const kk = [[k0, k0 + N, k0 + 1], [k0 + 1, k0 + N, k0 + N + 1]];
       if (!(carved(k0) || carved(k0 + 1) || carved(k0 + N) || carved(k0 + N + 1))) {
-        for (let j = vi * 3; j < (vi + 6) * 3; j += 3) ground.vert(P[j], P[j + 1], P[j + 2], [C[j], C[j + 1], C[j + 2]], [Nm[j], Nm[j + 1], Nm[j + 2]], 0);
+        for (let j = vi * 3; j < (vi + 6) * 3; j += 3) ground.vert(P[j], P[j + 1], P[j + 2], [C[j], C[j + 1], C[j + 2]], [Nm[j], Nm[j + 1], Nm[j + 2]], Ba[j / 3]);
         continue;
       }
       for (let t = 0; t < 2; t++) {
@@ -579,7 +602,7 @@ export function decorate(geo: THREE.BufferGeometry, cx: number, cz: number, hf: 
           const j = (vi + t * 3 + i) * 3;
           const d = depthOf(hf, kk[t][i]);
           if (d > 0) isCut = true; else if (d < 0) heapy = true;
-          poly.push({ x: P[j], y: P[j + 1], z: P[j + 2], r: C[j], g: C[j + 1], b: C[j + 2], d });
+          poly.push({ x: P[j], y: P[j + 1], z: P[j + 2], r: C[j], g: C[j + 1], b: C[j + 2], d, bare: Ba[j / 3] });
         }
         const j0 = (vi + t * 3) * 3;
         const n = [Nm[j0], Nm[j0 + 1], Nm[j0 + 2]];

@@ -35,7 +35,7 @@ import { DepositHighlight, PitMarks } from '../world/depositHighlight';
 import { ROAD } from '../data/roads';
 import { digSiteKey, onDig, pitsView } from './pits';
 import { encodeDelta, takeCarved } from '../terrain/pitCarve';
-import { lookInfo } from '../terrain/pitLook';
+import { lookInfo, pitLooks } from '../terrain/pitLook';
 import { fleetView } from './fleetView';
 import { forceHazard, hazardView } from './hazards';
 import { arrayView, migrateFlareSchema, previewChoice, shownClass, startFlare, weatherView, type ChoicePreview } from './spaceWeather';
@@ -56,7 +56,8 @@ import { BuildingDarkness } from '../buildings/darkness';
 import { PlacementController, buildCost, checkGrade, checkPlacement, type PlaceableType } from '../buildings/placement';
 import { BaseOverlays } from '../buildings/overlays';
 import { createRenderer, createCamera, drawFrame, probeGround } from '../world/renderer';
-import { CelLighting, sunStep } from '../world/celLighting';
+import { CelLighting, celLightUniforms, sunStep } from '../world/celLighting';
+import { groundCraters } from '../world/celSurface';
 import { ramp } from '../world/celStyle';
 import { installCel } from '../world/cel';
 import { CEL_MARKER } from '../buildings/celBuilding';
@@ -1473,7 +1474,7 @@ export class Game {
 
     // the sun follows the clock
     const day = currentDay(this.state, SITES[this.state.siteId]);
-    this.lighting.setSun(day.sunElev, day.sunAzim, day.nightFactor);
+    this.lighting.setSun(day.sunElev, day.sunAzim, day.nightFactor, dt);
     this.camera.updateMatrixWorld();
     // the isometric view stands hundreds of metres off: small rocks round its
     // focus, and none once they would be specks
@@ -2554,6 +2555,15 @@ export class Game {
     return this.chunks.colorAt(x, z);
   }
 
+  debugTerrainColors(x: number, z: number) { return this.chunks.colorsAt(x, z); }
+
+  /** Draw the ground's craters or not, and report the light they are shaded from (tests, probes). */
+  debugGroundCraters(on: boolean) { groundCraters.value = on ? 1 : 0; }
+
+  debugDetailSun() {
+    return { craters: celLightUniforms.uDetailSun.value.toArray(), key: celLightUniforms.uLightDir.value.toArray() };
+  }
+
   /** Whether the ground's craters and grain are kept off the grid corner nearest (x, z) (tests). */
   debugTerrainBare(x: number, z: number) {
     return this.chunks.bareAt(x, z);
@@ -2561,7 +2571,8 @@ export class Game {
 
   /** What the chunks hold of the pits' look: contour levels, ribbons, tones, the palette (tests, probes). */
   debugPitLook() {
-    return lookInfo(this.hf);
+    // `told`: the floor depths the look was last given, per pit (a load of the same save must give the same)
+    return { ...lookInfo(this.hf), told: pitLooks(this.hf).map((p) => `${p.id} ${p.loose} ${p.rock} ${p.floor}`) };
   }
 
   /** The drawn ground against hf.sample (tests, probes). */

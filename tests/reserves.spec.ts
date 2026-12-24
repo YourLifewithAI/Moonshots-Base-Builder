@@ -385,7 +385,45 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
     const midRock = { n: light.length, lightest: light[light.length - 1], floor: g.getPitLook().floor };
     for (let i = 0; i < 40 && H.pit(key).rockR !== undefined; i++) H.dig(d.x, d.z, 400, 2);
     g.advanceGameSeconds(1);
-    return { p, qSpent, reopened, atReopen, qRock, res, midRock, done: H.pit(key), alerts: H.alerts(), centre: res.truth.centre };
+    const done = H.pit(key), alerts = H.alerts();
+    g.stepFrame(0.5);
+    // finished in bedrock: no bench terrace between the old floor and the new one wears the floor's tone
+    const box = done.box, lum = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    const terraces = { n: 0, floorToned: 0 };
+    const cut: [number, number, number, string][] = [];
+    for (let iz = box[1]; iz <= box[3]; iz++) for (let ix = box[0]; ix <= box[2]; ix++) {
+      const t = depth(ix, iz);
+      if (t <= 0) continue;
+      cut.push([ix, iz, t, colour(ix, iz)]);
+      // every colour on the corner: a stray triangle need not be the first one standing on it
+      if (t === 60) { terraces.n++; if (g.terrainColorsAt(ix * 4 - 512, iz * 4 - 512).some((c: number[]) => lum(c) < 0.16)) terraces.floorToned++; }
+    }
+    // reopened a second time, deeper still: nothing changes tone before anything is cut
+    g.completeTech('deepCoring');
+    g.advanceGameSeconds(2);
+    g.stepFrame(0.5);
+    const kept2 = cut.filter(([ix, iz, t]) => depth(ix, iz) === t);
+    const second = {
+      rockTo: H.pit(key).rockTo, walls: kept2.length,
+      repainted: kept2.filter(([ix, iz, , c]) => colour(ix, iz) !== c).length,
+    };
+    // part way into the second set: the first set's floor, where nothing has taken it yet, is still drawn as floor
+    const old2 = Math.round(done.deep * 10);
+    const deeper = () => cut.filter(([ix, iz]) => depth(ix, iz) > old2 + 4).length;
+    for (let i = 0; i < 40 && deeper() < 30; i++) H.dig(d.x, d.z, 300, 1);
+    g.stepFrame(0.5);
+    // the corners of the grid's triangles (a c b, b c d) that lie wholly on that floor
+    const flat = new Map<string, [number, number]>();
+    for (const [ix, iz] of cut) {
+      for (const tri of [[[0, 0], [0, 1], [1, 0]], [[1, 0], [0, 1], [1, 1]]]) {
+        if (tri.every(([i, j]) => depth(ix + i, iz + j) === old2)) for (const [i, j] of tri) flat.set(`${ix + i},${iz + j}`, [ix + i, iz + j]);
+      }
+    }
+    const midRock2 = {
+      deeper: deeper(), n: flat.size,
+      untoned: [...flat.values()].filter(([ix, iz]) => !g.terrainColorsAt(ix * 4 - 512, iz * 4 - 512).some((c: number[]) => lum(c) < 0.16)).length,
+    };
+    return { p, qSpent, reopened, atReopen, qRock, res, midRock, done, alerts, centre: res.truth.centre, terraces, second, midRock2 };
   });
   expect(a.p.spent).toBe(true);
   // dug out: a smelter would dig it on at plain grade
@@ -411,6 +449,72 @@ test('bedrock benches reopen a dug-out pit: it deepens 2 m under its held rim, i
   // (what it was owed past its benches widens it on a little, at plain grade)
   expect(a.done.R).toBeLessThanOrEqual(a.p.R + 1.5);
   expect(a.done.state).toBe('exhausted');
+  expect(a.terraces.n).toBeGreaterThan(0);
+  expect(a.terraces.floorToned).toBe(0);
+  expect(a.second.rockTo).toBeGreaterThan(2);
+  expect(a.second.walls).toBeGreaterThan(0);
+  expect(a.second.repainted).toBe(0);
+  expect(a.midRock2.deeper).toBeGreaterThanOrEqual(30);
+  expect(a.midRock2.n).toBeGreaterThan(0);
+  expect(a.midRock2.untoned).toBe(0);
+});
+
+test('bedrock benches under a floor at an even depth repaint nothing until they cut', async ({ page }) => {
+  test.setTimeout(300_000);
+  await start(page);
+  const a = await page.evaluate(() => {
+    const g = window.__game!;
+    g.revealAll();
+    const d = H.clearDeposit('volatiles'); // (a 2 m loose layer: every floor under it lies at an even depth)
+    const key = `dep:${d.id}`;
+    for (let i = 0; i < 80 && !H.pit(key)?.spent; i++) H.dig(d.x, d.z, 800, 2);
+    H.dig(d.x, d.z, 300, 2);
+    g.completeTech('deepCoring'); // (4 m of bedrock: a floor at 6 m)
+    g.advanceGameSeconds(2);
+    for (let i = 0; i < 60 && H.pit(key).rockR !== undefined; i++) H.dig(d.x, d.z, 400, 2);
+    g.advanceGameSeconds(1);
+    g.stepFrame(0.5);
+    const p = H.pit(key), box = p.box;
+    const depth = (ix: number, iz: number) => -g.terrainSample(ix, iz).delta;
+    const colours = (ix: number, iz: number) => g.terrainColorsAt(ix * 4 - 512, iz * 4 - 512).map((c: number[]) => c.join()).sort().join(';');
+    const cut: [number, number, number, string][] = [];
+    for (let iz = box[1]; iz <= box[3]; iz++) for (let ix = box[0]; ix <= box[2]; ix++) {
+      const t = depth(ix, iz);
+      if (t > 0) cut.push([ix, iz, t, colours(ix, iz)]);
+    }
+    g.completeTech('deepSounding');
+    g.advanceGameSeconds(2);
+    g.stepFrame(0.5);
+    const kept = cut.filter(([ix, iz, t]) => depth(ix, iz) === t);
+    const rockTo = H.pit(key).rockTo, repainted = kept.filter(([ix, iz, , c]) => colours(ix, iz) !== c).length;
+    // these benches cut to the end: what is drawn live is what a load of the same save draws. The spoil is counted as
+    // all on its heap already, so the step that finishes the benches has nothing to cut or dump and changes no ground
+    const blob = g.saveBlob();
+    for (const q of (blob.player ?? blob.state).pits) q.heapM3 = 1e9;
+    g.loadBlob(blob);
+    g.stepFrame(0.5);
+    // (a second at a time, so that step is the last one run: digging on would redraw the pit anyway)
+    for (let i = 0; i < 100 && H.pit(key).rockR !== undefined; i++) {
+      g.pitDig(d.x, d.z, 200);
+      g.grantPower(20000);
+      for (let t = 0; t < 12 && H.pit(key).rockR !== undefined; t++) g.advanceGameSeconds(1);
+    }
+    g.stepFrame(0.5);
+    const done = H.pit(key), live = g.getPitLook().told;
+    g.loadBlob(g.saveBlob());
+    g.stepFrame(0.5);
+    return {
+      deep: p.deep, rockTo, walls: kept.length, repainted, finished: done.rockR === undefined,
+      live, loaded: g.getPitLook().told,
+    };
+  });
+  expect(a.deep).toBeCloseTo(6, 1);
+  expect(a.rockTo).toBeGreaterThan(4);
+  expect(a.walls).toBeGreaterThan(100);
+  expect(a.repainted).toBe(0);
+  expect(a.finished).toBe(true);
+  expect(a.live.length).toBeGreaterThan(0);
+  expect(a.live).toEqual(a.loaded);
 });
 
 test('the survey: a free rover cores the deposit, pays 30 energy and 2⚙, and reads it to ±30/15/5% with the truth inside', async ({ page }) => {

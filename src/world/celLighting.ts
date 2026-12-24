@@ -33,11 +33,16 @@ export function sunStep(speed: number): number {
   return Math.cos(SUN_STEP_RAD * Math.max(1, speed / 3));
 }
 
+/** how fast the craters turn to a new light, rad a second: the key's azimuth jumps at dawn */
+export const DETAIL_TURN = 2.5;
+
 /** the light as the cel programs see it (the building shader and the ground's
  *  own, world/celSurface.ts): the key, the fill, the colour a face at the top
  *  step wears (`uLightFull`, albedo units) and the ramp that steps it. */
 export const celLightUniforms = {
   uLightDir: { value: new THREE.Vector3(0, 1, 0) },
+  /** the way to the light (world x, z) the ground's craters are shaded from: the key's, turned at most `DETAIL_TURN` */
+  uDetailSun: { value: new THREE.Vector2(1, 0) },
   uLightColor: { value: new THREE.Color(1, 1, 1) },
   uSky: { value: new THREE.Color(0.3, 0.3, 0.3) },
   uGround: { value: new THREE.Color(0.2, 0.2, 0.2) },
@@ -88,6 +93,8 @@ export class CelLighting {
   private sunDir = new THREE.Vector3(0, 1, 0);
   private keyDir = new THREE.Vector3(0, 1, 0);
   private earthDir = new THREE.Vector3(0, 1, 0);
+  /** the craters' light azimuth now (null: take the key's at once, as after a load) */
+  private detailAzim: number | null = null;
   private light = 1;
   private c = new THREE.Color();
   private v = new THREE.Vector3();
@@ -105,10 +112,11 @@ export class CelLighting {
   setSite(site: SiteDef) {
     const e = site.earth;
     skyDirection(Math.max(EARTH_MIN, e.elevDeg * DEG), e.azimDeg * DEG, this.earthDir);
+    this.detailAzim = null;
   }
 
-  /** Per frame: the true sun (elevation, azimuth, radians) and 0 day … 1 night. */
-  setSun(elev: number, azim: number, nightFactor = 0) {
+  /** Per frame: the true sun (elevation, azimuth, radians), 0 day … 1 night, and the frame's seconds. */
+  setSun(elev: number, azim: number, nightFactor = 0, dt = 0) {
     skyDirection(elev, azim, this.sunDir);
     this.sunDir.y = Math.max(this.sunDir.y, -0.09);
     this.sunDir.normalize();
@@ -136,7 +144,15 @@ export class CelLighting {
     this.fill.color.copy(SKY_DAY).lerp(SKY_NIGHT, night);
     this.fill.groundColor.copy(GROUND_DAY).lerp(GROUND_NIGHT, night);
 
+    const want = Math.atan2(this.keyDir.z, this.keyDir.x);
+    if (this.detailAzim === null) this.detailAzim = want;
+    else {
+      const off = Math.atan2(Math.sin(want - this.detailAzim), Math.cos(want - this.detailAzim));
+      this.detailAzim += Math.max(-DETAIL_TURN * dt, Math.min(DETAIL_TURN * dt, off));
+    }
+
     const u = celLightUniforms;
+    u.uDetailSun.value.set(Math.cos(this.detailAzim), Math.sin(this.detailAzim));
     u.uLightDir.value.copy(this.keyDir);
     u.uLightColor.value.copy(key);
     u.uSky.value.copy(this.fill.color);

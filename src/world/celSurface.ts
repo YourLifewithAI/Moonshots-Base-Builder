@@ -31,6 +31,9 @@ const TURN: readonly [number, number] = [0.8, 0.6];
 /** how sharp a crater's edges are: 1 / the width of the step, in radii² */
 const EDGE = 12;
 
+/** 1: craters are drawn (0 only when a test or a probe asks: debug `groundCraters`) */
+export const groundCraters = { value: 1 };
+
 /** a number as a GLSL float */
 const num = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -39,7 +42,7 @@ const VERT = /* glsl */`
 varying vec3 vCol;
 varying vec3 vN;
 #ifdef CEL_DETAIL
-	uniform vec3 uLightDir;
+	uniform vec2 uDetailSun;
 	attribute float aBare;
 	varying float vBare;
 	// where each layer's texture is read (xy broad, zw fine), and the way to the sun in each one's frame
@@ -69,8 +72,7 @@ void main() {
 		vec2 p = ( m * vec4( position, 1.0 ) ).xz;
 		const mat2 turn = mat2( ${num(TURN[0])}, ${num(TURN[1])}, ${num(-TURN[1])}, ${num(TURN[0])} );
 		vDetailUv = vec4( p / ${num(BROAD.tile)}, ( turn * p ) / ${num(FINE.tile)} );
-		vec2 sun = uLightDir.xz / max( length( uLightDir.xz ), 0.0001 );
-		vDetailSun = vec4( sun, turn * sun );
+		vDetailSun = vec4( uDetailSun, turn * uDetailSun );
 		vBare = aBare;
 	#endif
 	gl_Position = projectionMatrix * viewMatrix * m * vec4( position, 1.0 );
@@ -98,6 +100,7 @@ varying vec3 vN;
 #ifdef CEL_DETAIL
 	uniform sampler2D uDetailBroad;
 	uniform sampler2D uDetailFine;
+	uniform float uCraters;
 	varying float vBare;
 	varying vec4 vDetailUv;
 	varying vec4 vDetailSun;
@@ -111,7 +114,7 @@ varying vec3 vN;
 		float rim = clamp( ( 1.49 - q ) * ${num(EDGE)} + 0.5, 0.0, 1.0 ) - inside;
 		float shade = clamp( ( q + 1.1 * along - 0.7 ) * ${num(EDGE)} + 0.5, 0.0, 1.0 );
 		float lit = clamp( ( q - 0.8 * along - 0.84 ) * ${num(EDGE)} + 0.5, 0.0, 1.0 );
-		return t.a - 0.5 + t.b * ( 0.075 * rim + inside * ( 0.14 * lit - 0.23 * shade - 0.05 ) );
+		return t.a - 0.5 + uCraters * t.b * ( 0.075 * rim + inside * ( 0.14 * lit - 0.23 * shade - 0.05 ) );
 	}
 #endif
 void main() {
@@ -177,7 +180,8 @@ export function celSurface(name: string, params: {
       uTint: { value: new THREE.Color(tint) },
       uEmit: { value: new THREE.Color(emit) },
       uOpacity: { value: opacity },
-      ...(textures ? { uDetailBroad: { value: textures.broad }, uDetailFine: { value: textures.fine } } : {}),
+      ...(textures ? { uDetailBroad: { value: textures.broad }, uDetailFine: { value: textures.fine },
+        uDetailSun: celLightUniforms.uDetailSun, uCraters: groundCraters } : {}),
     },
   });
   mat.opacity = opacity; // (safe mode's unlit twin copies it)

@@ -49,7 +49,7 @@ import {
   carvePit, decodeDelta, dumpHeap, encodeDelta, fillPit, heapRadius, lowerHeap, ownSamples, pitCells, pitRadius, stakeHeap, stakePit,
   type Blockers, type HeapShape, type PitShape,
 } from '../terrain/pitCarve';
-import { hasFlatFloor, pitLooks, setPitLooks, toneKey } from '../terrain/pitLook';
+import { bottomDepths, pitLooks, setPitLooks, toneKey } from '../terrain/pitLook';
 import {
   bedrockOre, cutGrade, cutoffQ, estimateOf, facesFor, gradeMult, looseRange, measureText, oreTruth, plainQ, processOf, profileOf,
   type OreEstimate, type OreTruth,
@@ -282,13 +282,13 @@ export function pitsStep(s: GameState, dt: number, mods?: Pick<Mods, 'pitBedrock
   const rock = (mods?.pitBedrockBenches ?? 0) * PIT.bench;
   let bl: Blockers | null = null;
   const carved = new Set<number>();
-  let reopened = false;
+  let retone = false; // (the look's tones can change with nothing cut: benches opened, or finished)
   for (const p of s.pits) {
     rateStep(p, dt);
     // bedrock benches (§8.5, §10.3): a dug-out or hemmed-in pit reopens to deepen
     if ((p.state === 'boxed' || p.state === 'exhausted') && p.anchor >= 0 && p.rockR === undefined && rock > (p.rock ?? 0) + 1e-9) {
       openRock(p, rock);
-      reopened = true;
+      retone = true;
     }
     if (p.state === 'reclaiming') {
       if (clock - p.at < PIT.everyS - 1e-9) continue;
@@ -319,18 +319,20 @@ export function pitsStep(s: GameState, dt: number, mods?: Pick<Mods, 'pitBedrock
       if (owe < 20 || (move < PIT.rimMoveM && owe < PIT.batchM3)) continue;
       p.at = clock;
     }
+    const rockWas = p.rock;
     if (virt) {
       if (carveVirtual(s, hf, p, owe)) carved.add(p.id);
     } else {
       bl ??= blockersOf(s);
       if (carve(s, hf, p, bl, owe)) carved.add(p.id);
     }
+    if (p.rock !== rockWas) retone = true;
     exhaustCheck(s, p);
     runningOut(s, p);
   }
   if (!carved.size) {
-    // (a new floor to reach changes the pit's tones before it is cut: terrain/pitLook.ts)
-    if (reopened && !virt) syncPitLooks(s, hf);
+    // (terrain/pitLook.ts: live play and a load of the same save must draw the same)
+    if (retone && !virt) syncPitLooks(s, hf);
     return;
   }
   s.terrain.rev++;
@@ -689,9 +691,8 @@ function syncPitLooks(s: GameState, hf: Heightfield) {
     const floor = floorDepth(s, p), mine = new Set(ownSamples(hf, p.anchor, p.box, -1));
     return [p.id, {
       id: p.id, cx: p.cx, cz: p.cz, R: p.R, ox: p.ox, oz: p.oz, ux: p.ux, uz: p.uz, A: p.A,
-      floor, loose: looseLayer(s, p), deep: p.deep, mine,
-      // (a pit being filled back keeps its benches' tones: its floor goes under the fill)
-      floored: p.state === 'reclaiming' || hasFlatFloor(hf, p, mine, floor),
+      floor, loose: looseLayer(s, p), rock: p.rock ?? 0, deep: p.deep, mine, bottom: bottomDepths(hf, p, mine),
+      filling: p.state === 'reclaiming',
     }] as const;
   }));
   setPitLooks(hf, [...looks.values()]);

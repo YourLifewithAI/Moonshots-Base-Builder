@@ -11,7 +11,7 @@
  *  decorate) are baked into the same vertex buffers the terrain material
  *  reads — no shader change, no draw call. */
 import * as THREE from 'three';
-import { CELL_M, CHUNKS, CHUNK_CELLS, MAP_M } from '../data/balance';
+import { CELL_M, CHUNKS, CHUNK_CELLS, MAP_CELLS, MAP_M } from '../data/balance';
 import { mulberry32 } from '../core/rng';
 import { materials } from '../world/materials';
 import type { Heightfield } from './heightfield';
@@ -50,6 +50,7 @@ export class TerrainChunks {
     const pos = new Float32Array(n * n * 3);
     const col = new Float32Array(n * n * 3);
     const nrm = new Float32Array(n * n * 3);
+    const bare = new Float32Array(n * n);
     const gx0 = cx * CHUNK_CELLS;
     const gz0 = cz * CHUNK_CELLS;
     const ground = celGround(this.hf);
@@ -63,6 +64,8 @@ export class TerrainChunks {
         pos[p] = x; pos[p + 1] = y; pos[p + 2] = z;
         this.hf.gridNormal(gx, gz, nrm, p);
         ground.color(x, z, y, nrm[p + 1], col, p);
+        // levelled ground (a pad, graded spoil) wears no craters or grain
+        bare[p / 3] = this.hf.padMask[gz * (MAP_CELLS + 1) + gx];
         p += 3;
       }
     }
@@ -77,7 +80,7 @@ export class TerrainChunks {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.setAttribute('aBare', new THREE.BufferAttribute(new Float32Array(n * n), 1)); // (the ground's detail: all over)
+    geo.setAttribute('aBare', new THREE.BufferAttribute(bare, 1));
     geo.setIndex(idx);
     geo.computeBoundingSphere();
     // the pits' look, baked into the chunk (a hook: terrain/pitLook.ts decorate)
@@ -168,6 +171,24 @@ export class TerrainChunks {
   colorAt(x: number, z: number): [number, number, number] | null {
     const v = this.cornerAt(x, z, 'color');
     return v && [v[0].getX(v[1]), v[0].getY(v[1]), v[0].getZ(v[1])];
+  }
+
+  /** Every colour the ground's triangles wear at the grid corner nearest (x, z), ink aside (tests). */
+  colorsAt(x: number, z: number): [number, number, number][] {
+    const gx = Math.round((x + MAP_M / 2) / CELL_M), gz = Math.round((z + MAP_M / 2) / CELL_M);
+    const wx = gx * CELL_M - MAP_M / 2, wz = gz * CELL_M - MAP_M / 2;
+    const out: [number, number, number][] = [];
+    const at = (g: number) => Math.max(0, Math.min(CHUNKS - 1, Math.floor(g / CHUNK_CELLS)));
+    // the chunks holding a cell that touches the corner
+    const near = new Set([gx - 1, gx].flatMap((ix) => [gz - 1, gz].map((iz) => at(iz) * CHUNKS + at(ix))));
+    for (const { geometry } of [...near].map((i) => this.meshes[i])) {
+      const pos = geometry.getAttribute('position'), col = geometry.getAttribute('color');
+      const n = geometry.userData.decalFrom ?? pos.count;
+      for (let i = 0; i < n; i++) {
+        if (Math.abs(pos.getX(i) - wx) < 0.01 && Math.abs(pos.getZ(i) - wz) < 0.01) out.push([col.getX(i), col.getY(i), col.getZ(i)]);
+      }
+    }
+    return out;
   }
 
   /** 1: no craters or grain at the grid corner nearest (x, z); 0: they are drawn there (tests). */

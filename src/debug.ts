@@ -283,6 +283,11 @@ function api(game: Game) {
     screenOf: (x: number, z: number, lift = 0) => game.debugScreenOf(x, z, lift),
     /** the terrain mesh's vertex colour nearest (x, z) */
     terrainColorAt: (x: number, z: number) => game.debugTerrainColor(x, z),
+    /** every colour the ground's triangles wear on the grid corner nearest (x, z) */
+    terrainColorsAt: (x: number, z: number) => game.debugTerrainColors(x, z),
+    /** the craters drawn or not; the way to the light they are shaded from (x, z), and the key light's direction */
+    groundCraters: (on: boolean) => game.debugGroundCraters(on),
+    detailSun: () => game.debugDetailSun(),
     /** 1 where no craters or grain are drawn (cut rock, spoil, ink), 0 on natural ground */
     terrainBareAt: (x: number, z: number) => game.debugTerrainBare(x, z),
     /** the drawn ground vs hf.sample: { vertex, max, mean } (m) */
