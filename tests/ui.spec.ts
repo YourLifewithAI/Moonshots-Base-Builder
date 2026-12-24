@@ -426,6 +426,7 @@ test('menu: a save made while it holds the pause records the game as it was befo
   await page.locator('#menu [data-act="save"]').click();
   await expect(page.locator('#menu-note')).toContainText(/^Saved · /);
   await page.goto(BASE);
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await page.locator('#btn-continue').click();
   await page.waitForFunction(() => window.__game !== undefined);
   await expect(page.locator('#resource-strip')).toBeVisible();
@@ -438,6 +439,7 @@ test('menu: a save made while it holds the pause records the game as it was befo
   await page.locator('#menu [data-act="save"]').click();
   await expect(page.locator('#menu-note')).toContainText(/^Saved · /);
   await page.goto(BASE);
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await page.locator('#btn-continue').click();
   await page.waitForFunction(() => window.__game !== undefined);
   await expect(page.locator('#resource-strip')).toBeVisible();

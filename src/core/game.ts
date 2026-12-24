@@ -66,7 +66,7 @@ import { leanFrom } from '../buildings/look';
 import { materials } from '../world/materials';
 import { IsoCam, commandKey } from '../player/isoCam';
 import { TouchControls, type TouchHost } from '../player/touch';
-import { saveGame, loadSave, clearSave, asV2, isV2, stripForRivalSave, type SaveFile } from './save';
+import { saveGame, loadSave, clearSave, claimSlot, holdsSlot, asV2, isV2, stripForRivalSave, type SaveFile } from './save';
 import { bindMoon, createMoon, scheduleLandings, dueLandings, pushFeed, feedSince, dispatchFeed, raceStep, type MoonState } from './moon';
 import { RivalProgram, rivalInfos } from './rival';
 import { raceView } from './raceView';
@@ -247,7 +247,12 @@ export class Game {
     // holds from the very first frame
     if (opts.safe) this.enableSafeMode(false, false);
     requestAnimationFrame((t) => this.frame(t));
-    void loadSave().then((file) => this.publishSaveSlot(file));
+    void loadSave().then((file) => {
+      this.publishSaveSlot(file);
+      // an empty slot is this page's to take; a saved base stays another's until it is taken up (a ?site= start
+      // that closes at once must not stamp a fresh base over it)
+      if (!file) claimSlot();
+    });
   }
 
   // ─────────────────────────── lifecycle ───────────────────────────
@@ -646,12 +651,9 @@ export class Game {
     window.addEventListener('blur', () => {
       this.buildCam.clearKeys();
     });
-    // going behind another tab, closing or reloading saves at once, with the
-    // synchronous copy: a database write started as the page goes need not land.
-    // (A page already hidden gets no second event, so closing an old tab later
-    // writes nothing over a newer game.)
+    // going behind another tab, closing or reloading saves at once (`doSave`)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.playing) void this.doSave(true);
+      if (document.hidden) void this.doSave(true);
     });
     // a victory or defeat overlay takes the screen: nothing half-placed underneath
     const overlayShown = (up: boolean) => { if (up && this.playing) this.cancelPlacement(); };
@@ -833,7 +835,7 @@ export class Game {
       },
     };
     this.touchCtl = new TouchControls(this.canvas, host);
-    window.addEventListener('pagehide', () => { if (this.playing) void this.doSave(true); });
+    window.addEventListener('pagehide', () => void this.doSave(true));
   }
 
   /** The pointer the ghost, the road tool and picking read, at a screen
@@ -2253,17 +2255,21 @@ export class Game {
     };
   }
 
-  /** `sync` (the page going away): a synchronous copy too, which outlives a
-   *  page closed, reloaded or killed before the database write lands. */
-  async doSave(sync = false) {
+  /** `leaving` (the page going behind another tab, closing or reloading): a synchronous copy too, which outlives a
+   *  page gone before the database write lands. On a computer a page that does not hold the slot writes nothing as it
+   *  leaves: a tab that another has since taken the base up in would stamp its old game over the newer one. */
+  async doSave(leaving = false) {
     // a lost base is written once, at the moment of loss, and never again
     if (!this.playing || missionLost(this.state)) return;
-    await saveGame(this.saveBlob(), sync);
+    if (!leaving) claimSlot();
+    else if (!this.opts.touch && !holdsSlot()) return;
+    await saveGame(this.saveBlob(), leaving);
     $hasSave.set(true);
   }
 
   private async recordLoss() {
     const blob = this.saveBlob();
+    claimSlot();
     await saveGame(blob);
     this.publishSaveSlot(blob);
   }
@@ -2284,6 +2290,7 @@ export class Game {
     const st = file === null ? null : isV2(file) ? file.player : file.state;
     if (!file || !st || missionLost(st)) { this.publishSaveSlot(file); return false; }
     this.loadFrom(file);
+    claimSlot();
     return true;
   }
 

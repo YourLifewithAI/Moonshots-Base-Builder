@@ -1593,6 +1593,7 @@ test('endgame: mass driver, foils, LAUNCH, victory overlay, save/reload', async 
   await page.evaluate(() => window.__game.save());
   await page.waitForTimeout(300);
   await page.goto(URL_DEBUG); // no ?site → title screen
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await page.locator('#btn-continue').click();
   await game(page);
   const restored = await page.evaluate(() => window.__game.getState());

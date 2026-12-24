@@ -15,6 +15,20 @@ const KEY = 'mbb-save-v1';
  *  closes or reloads, or a background tab iOS kills, can be gone before the
  *  database write lands); the newer of it and the database wins at load */
 const SYNC_KEY = 'mbb-save-v1-sync';
+/** which page the slot belongs to: the last one to take a base up (land or
+ *  load it), save it in the ordinary way, or erase it. An id per page, kept
+ *  where a page that is going away can read it without waiting. */
+const HOLDER_KEY = 'mbb-save-v1-holder';
+const PAGE = Math.random().toString(36).slice(2);
+
+export function claimSlot(): void {
+  try { localStorage.setItem(HOLDER_KEY, PAGE); } catch { /* storage unavailable */ }
+}
+
+/** false once another page has taken the slot (or while this one has not) */
+export function holdsSlot(): boolean {
+  try { return localStorage.getItem(HOLDER_KEY) === PAGE; } catch { return true; }
+}
 
 export interface SaveBlob {
   state: GameState;
@@ -119,6 +133,7 @@ function readLocal(key: string): SaveFile | null {
 }
 
 export async function clearSave(): Promise<void> {
+  claimSlot();
   try { await del(KEY); } catch { /* ignore */ }
   try { localStorage.removeItem(KEY); localStorage.removeItem(SYNC_KEY); } catch { /* ignore */ }
 }

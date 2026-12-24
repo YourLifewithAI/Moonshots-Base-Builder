@@ -37,6 +37,12 @@ const build = async (page: Page) => {
   return page.evaluate(() => window.__game.getState().simTime as number);
 };
 
+/** more time on a base that already has its Solar Array: the sim's clock then */
+const build2 = async (page: Page) => {
+  await page.evaluate(() => window.__game.advanceGameSeconds(40));
+  return page.evaluate(() => window.__game.getState().simTime as number);
+};
+
 const types = (state: any) => (state.buildings as { type: string }[]).map((b) => b.type);
 
 /** what another tab being in front does to this one; `false` hands the page's
@@ -68,6 +74,10 @@ test('what was built since the last autosave survives a reload', async ({ page }
   const s = await continueBase(page);
   expect(types(s)).toContain('solar');
   expect(s.simTime).toBeGreaterThanOrEqual(simTime - 1);
+  // and again on the continued base
+  const later = await build2(page);
+  await page.reload();
+  expect((await continueBase(page)).simTime).toBeGreaterThanOrEqual(later - 1);
 });
 
 test('what was built since the last autosave survives closing the tab', async ({ page, context }) => {
@@ -107,6 +117,73 @@ test('switching to another tab writes a copy at once; a page already hidden writ
   await page.waitForTimeout(20);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
   expect((await copy(page)).savedAt).toBe(first.savedAt);
+});
+
+// two tabs on one base: the one that last took it up holds the save slot, and the other writes nothing as it leaves
+
+/** Close a tab the way the browser does, its closing events and all. */
+const closeTab = async (tab: Page) => {
+  const closed = tab.waitForEvent('close');
+  await tab.close({ runBeforeUnload: true });
+  await closed;
+};
+
+test('an old tab reloaded after another has played on leaves the newer base', async ({ page, context }) => {
+  await land(page);
+  const other = await context.newPage();
+  await other.goto(TITLE);
+  await continueBase(other);
+  await build(other);
+  await closeTab(other);
+  await page.reload();
+  expect(types(await continueBase(page))).toContain('solar');
+});
+
+test('a base given up in another tab is not brought back by the old one', async ({ page, context }) => {
+  await land(page);
+  const other = await context.newPage();
+  await other.goto(TITLE);
+  await continueBase(other);
+  await other.keyboard.press('Escape');
+  await other.locator('#menu [data-act="new"]').click();
+  await other.locator('#menu-new-yes').click();
+  await expect(other.locator('#site-screen .site-card')).toHaveCount(3);
+  await closeTab(other);
+  await page.reload();
+  await expect(page.locator('#site-screen .site-card')).toHaveCount(3);
+  await expect(page.locator('#btn-continue')).toHaveCount(0);
+});
+
+test('a ?site= start over a saved base, left at once, leaves the saved one', async ({ page }) => {
+  await land(page);
+  await build(page);
+  await page.reload();
+  await page.goto(`${TITLE}&site=mare`);
+  await landed(page);
+  await page.goto(TITLE);
+  expect(types(await continueBase(page))).toContain('solar');
+});
+
+test('a base given up in one tab stays given up when another tab reloads', async ({ page, context }) => {
+  await land(page);
+  const other = await context.newPage();
+  await other.goto(TITLE);
+  await continueBase(other);
+  await page.keyboard.press('Escape');
+  await page.locator('#menu [data-act="new"]').click();
+  await page.locator('#menu-new-yes').click();
+  await expect(page.locator('#site-screen .site-card')).toHaveCount(3);
+  await other.reload();
+  await expect(other.locator('#site-screen .site-card')).toHaveCount(3);
+  await expect(other.locator('#btn-continue')).toHaveCount(0);
+});
+
+test('a ?site= start on an empty slot keeps its base through a reload', async ({ page }) => {
+  await page.goto(`${TITLE}&site=mare`);
+  await landed(page);
+  const simTime = await build(page);
+  await page.goto(TITLE);
+  expect((await continueBase(page)).simTime).toBeGreaterThanOrEqual(simTime - 1);
 });
 
 test('giving up a base erases it, the copy too', async ({ page }) => {

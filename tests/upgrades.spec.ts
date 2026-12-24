@@ -139,6 +139,7 @@ test('a tech with a visual grows its part on every building of the type, once, a
   // save, reload, continue: the same key, the same geometry size, the same dishes
   await page.evaluate(() => window.__game.save());
   await page.goto(URL_DEBUG);
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await expect(page.locator('#btn-continue')).toBeVisible();
   await page.locator('#btn-continue').click();
   await page.waitForFunction(() => (window.__game?.getState()?.buildings?.length ?? 0) > 2);
