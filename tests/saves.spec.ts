@@ -205,10 +205,15 @@ test('giving up a base erases it, the copy too', async ({ page }) => {
   await setHidden(page, false);
   await page.keyboard.press('Escape');
   await page.locator('#menu [data-act="new"]').click();
+  // the game erases the save, then starts the page over. Wait for that new page: the old one's hidden screen already
+  // shows three cards and no Continue
+  const startedOver = page.waitForEvent('load');
   await page.locator('#menu-new-yes').click();
+  await startedOver;
   await expect(page.locator('#site-screen .site-card')).toHaveCount(3);
-  await expect(page.locator('#btn-continue')).toHaveCount(0);
+  expect(await stored(page)).toBeNull();
   expect(await copy(page)).toBeNull();
+  await expect(page.locator('#btn-continue')).toHaveCount(0);
 });
 
 // Storage a browser refuses (site data blocked, or localStorage switched off)
