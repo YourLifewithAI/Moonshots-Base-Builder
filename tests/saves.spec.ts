@@ -43,16 +43,6 @@ const build2 = async (page: Page) => {
   return page.evaluate(() => window.__game.getState().simTime as number);
 };
 
-/** something a player does to the base, through the queue a click goes through; the sim's clock then */
-const act = (page: Page) => page.evaluate(() => {
-  const g = window.__game;
-  g.setPriority(g.getState().buildings[0].id, 3);
-  g.advanceGameSeconds(1);
-  return g.getState().simTime as number;
-});
-/** the first building's priority: 3 once `act` has been done */
-const acted = (state: any) => (state.buildings as { priority: number }[])[0].priority;
-
 const types = (state: any) => (state.buildings as { type: string }[]).map((b) => b.type);
 
 /** what another tab being in front does to this one; `false` hands the page's
@@ -129,8 +119,8 @@ test('switching to another tab writes a copy at once; a page already hidden writ
   expect((await copy(page)).savedAt).toBe(first.savedAt);
 });
 
-// two tabs on one base: the one it was last taken up or changed in holds the save slot, and the other writes nothing
-// as it leaves
+// Only the one page of the game writes the copy on a computer: with a second open, a page leaving does what it did
+// before the copy existed, so neither can stamp its own game over the other's.
 
 /** Close a tab the way the browser does, its closing events and all. */
 const closeTab = async (tab: Page) => {
@@ -139,94 +129,39 @@ const closeTab = async (tab: Page) => {
   await closed;
 };
 
-test('an old tab reloaded after another has played on leaves the newer base', async ({ page, context }) => {
+test('with the game open in a second tab, neither page writes the copy as it leaves', async ({ page, context }) => {
   await land(page);
   const other = await context.newPage();
   await other.goto(TITLE);
   await continueBase(other);
-  await build(other);
-  await closeTab(other);
-  // looking round in the old tab is not playing it: the clock's controls take nothing
-  await page.keyboard.press('Space');
-  await page.waitForFunction(() => window.__game.getState().paused);
-  await page.keyboard.press('Space');
-  await page.waitForFunction(() => !window.__game.getState().paused);
-  await page.reload();
-  expect(types(await continueBase(page))).toContain('solar');
+  await setHidden(page, true);
+  expect(await copy(page)).toBeNull();
+  await setHidden(other, true);
+  expect(await copy(page)).toBeNull();
 });
 
-test('the tab the base is changed in takes the slot back from one that only continued it', async ({ page, context }) => {
+test('after the second tab has closed, a reloaded page writes the copy again', async ({ page, context }) => {
   await land(page);
   const other = await context.newPage();
   await other.goto(TITLE);
-  await continueBase(other);
-  await closeTab(other);
-  await act(page);
-  await page.reload();
-  expect(acted(await continueBase(page))).toBe(3);
-});
-
-test('a second window left idle, autosaving, does not stop the played one saving', async ({ page, context }) => {
-  await land(page);
-  const other = await context.newPage();
-  await other.goto(TITLE);
-  await continueBase(other);
-  await act(page);
-  // a minute of frames in the other window: its autosave
-  await other.evaluate(() => { for (let i = 0; i < 610; i++) window.__game.stepFrame(0.1); });
-  await page.reload();
-  expect(acted(await continueBase(page))).toBe(3);
-});
-
-test('a base given up in another tab is not brought back by the old one', async ({ page, context }) => {
-  await land(page);
-  const other = await context.newPage();
-  await other.goto(TITLE);
-  await continueBase(other);
-  await other.keyboard.press('Escape');
-  await other.locator('#menu [data-act="new"]').click();
-  await other.locator('#menu-new-yes').click();
-  await expect(other.locator('#site-screen .site-card')).toHaveCount(3);
   await closeTab(other);
   await page.reload();
-  await expect(page.locator('#site-screen .site-card')).toHaveCount(3);
-  await expect(page.locator('#btn-continue')).toHaveCount(0);
-});
-
-test('a ?site= start over a saved base, left at once, leaves the saved one', async ({ page }) => {
-  await land(page);
-  await build(page);
+  await continueBase(page);
+  const simTime = await build(page);
   await page.reload();
-  await page.goto(`${TITLE}&site=mare`);
-  await landed(page);
-  await page.goto(TITLE);
-  expect(types(await continueBase(page))).toContain('solar');
+  expect((await continueBase(page)).simTime).toBeGreaterThanOrEqual(simTime - 1);
 });
 
-test('a base given up in one tab stays given up when another tab reloads', async ({ page, context }) => {
-  await land(page);
-  const other = await context.newPage();
-  await other.goto(TITLE);
-  await continueBase(other);
-  await page.keyboard.press('Escape');
-  await page.locator('#menu [data-act="new"]').click();
-  await page.locator('#menu-new-yes').click();
-  await expect(page.locator('#site-screen .site-card')).toHaveCount(3);
-  await other.reload();
-  await expect(other.locator('#site-screen .site-card')).toHaveCount(3);
-  await expect(other.locator('#btn-continue')).toHaveCount(0);
-});
-
-test('a ?site= start that is built in is saved as it is left', async ({ page }) => {
+test('a ?site= start over a saved base writes no copy over it', async ({ page }) => {
   await land(page);
   await page.reload();
+  await expect(page.locator('#btn-continue')).toBeVisible();
+  const saved = await copy(page);
+  expect(saved).not.toBeNull();
   await page.goto(`${TITLE}&site=southpole`);
   await landed(page);
-  await act(page);
-  await page.goto(TITLE);
-  const s = await continueBase(page);
-  expect(s.siteId).toBe('southpole');
-  expect(acted(s)).toBe(3);
+  await setHidden(page, true);
+  expect((await copy(page)).savedAt).toBe(saved.savedAt);
 });
 
 test('giving up a base erases it, the copy too', async ({ page }) => {

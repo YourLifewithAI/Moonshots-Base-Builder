@@ -15,22 +15,29 @@ const KEY = 'mbb-save-v1';
  *  closes or reloads, or a background tab iOS kills, can be gone before the
  *  database write lands); the newer of it and the database wins at load */
 const SYNC_KEY = 'mbb-save-v1-sync';
-/** which page the slot belongs to: the last one to land or load a base, change
- *  it, save it when asked, or erase it. An id per page, kept where a page that
- *  is going away can read it without waiting. */
-const HOLDER_KEY = 'mbb-save-v1-holder';
+/** the page of the game that started last, kept where a page that is going away
+ *  can read it without waiting; the lock every page holds has the same name */
+const PAGE_KEY = 'mbb-save-v1-page';
 const PAGE = Math.random().toString(36).slice(2);
-/** the id could not be written (storage full): better to save than to guess */
-let unrecorded = false;
+/** no other page of the game was open when this one started */
+let startedAlone = false;
 
-export function claimSlot(): void {
-  try { localStorage.setItem(HOLDER_KEY, PAGE); unrecorded = false; } catch { unrecorded = true; }
+/** Make this page known to the others (once, at boot). It holds a lock for as
+ *  long as it lives, which the browser lets go of however the page ends. Where
+ *  there is no Web Locks API it never counts as the only one. */
+export function announcePage(): void {
+  navigator.locks?.request(PAGE_KEY, { mode: 'shared' }, async () => {
+    // (lock, then name, then look: of two pages starting together, the one whose name stays sees the other's lock)
+    localStorage.setItem(PAGE_KEY, PAGE);
+    const { held = [] } = await navigator.locks.query();
+    startedAlone = held.filter((l) => l.name === PAGE_KEY).length === 1;
+    await new Promise<never>(() => {});
+  }).catch(() => { /* no storage, no lock: never the only one */ });
 }
 
-/** false once another page has taken the slot (or while this one has not) */
-export function holdsSlot(): boolean {
-  if (unrecorded) return true;
-  try { return localStorage.getItem(HOLDER_KEY) === PAGE; } catch { return true; }
+/** this page has been the only one of the game since it started */
+export function onlyPage(): boolean {
+  try { return startedAlone && localStorage.getItem(PAGE_KEY) === PAGE; } catch { return false; }
 }
 
 export interface SaveBlob {
@@ -136,7 +143,6 @@ function readLocal(key: string): SaveFile | null {
 }
 
 export async function clearSave(): Promise<void> {
-  claimSlot();
   try { await del(KEY); } catch { /* ignore */ }
   try { localStorage.removeItem(KEY); localStorage.removeItem(SYNC_KEY); } catch { /* ignore */ }
 }
