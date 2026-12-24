@@ -397,7 +397,9 @@ SaveBlob = {
   ordinary save that lands in the database removes the older copy, so a clock
   set back cannot rank it the newer. With the game open twice, or without Web Locks, a page leaving
   writes the database alone, as before; two open pages still save over each
-  other. Touch mode does not check.
+  other. A page that starts just as another is closing can still count the
+  closing one, and then writes no copy until it is reloaded. Touch mode does
+  not check.
 - Load checks `state.version === 1` and rejects anything else; within
   version 1, `fillStateDefaults` fills what older saves lack. The Builder's
   state is `state.auto` (`schema: 1`: rules by id with on / threshold / cap /

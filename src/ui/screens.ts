@@ -141,7 +141,9 @@ export function mountSiteSelect(root: HTMLElement, game: Game) {
     });
   };
   render();
-  $hasSave.subscribe(render);
+  // only the first step shows Continue: redrawing the second would reset the descent's button, and the landing save
+  // sets $hasSave just after it
+  $hasSave.subscribe(() => { if (step === 'site') render(); });
   $descent.subscribe(() => { if (landing) render(); }); // (a late landing plays the days before it: THE MOON IS 3 DAYS IN)
   $lostMission.subscribe(render);
   $phase.subscribe((p) => { screen.style.display = p === 'playing' ? 'none' : 'flex'; });

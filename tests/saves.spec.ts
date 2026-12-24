@@ -58,6 +58,17 @@ const setHidden = (page: Page, hidden: boolean) => page.evaluate((h) => {
   document.dispatchEvent(new Event('visibilitychange'));
 }, hidden);
 
+/** the database's save; read only once the game has opened its database */
+const stored = (page: Page) => page.evaluate(() => new Promise<any>((resolve) => {
+  const open = indexedDB.open('keyval-store');
+  open.onsuccess = () => {
+    const get = open.result.transaction('keyval').objectStore('keyval').get('mbb-save-v1');
+    get.onsuccess = () => resolve(get.result ?? null);
+    get.onerror = () => resolve(null);
+  };
+  open.onerror = () => resolve(null);
+}));
+
 const copy = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), SYNC_KEY);
 
 test('a base reloaded right after landing is still there', async ({ page }) => {
@@ -95,15 +106,14 @@ test('what was built since the last autosave survives closing the tab', async ({
 
 test('a new base is in the save slot without the page going anywhere', async ({ page }) => {
   await land(page);
-  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
-    const open = indexedDB.open('keyval-store');
-    open.onsuccess = () => {
-      const get = open.result.transaction('keyval').objectStore('keyval').get('mbb-save-v1');
-      get.onsuccess = () => resolve(!!get.result);
-      get.onerror = () => resolve(false);
-    };
-    open.onerror = () => resolve(false);
-  }))).toBe(true);
+  await expect.poll(() => stored(page)).not.toBeNull();
+});
+
+test('the landing save leaves the button of the descent alone', async ({ page }) => {
+  await land(page);
+  await expect.poll(() => stored(page)).not.toBeNull();
+  // the title screen is hidden by now; the save must not redraw its button back to "Land"
+  await expect(page.locator('#btn-launch-exp')).toContainText('DESCENDING…');
 });
 
 test('switching to another tab writes a copy at once; a page already hidden writes no more as it goes', async ({ page }) => {
@@ -145,9 +155,16 @@ test('after the second tab has closed, a reloaded page writes the copy again', a
   const other = await context.newPage();
   await other.goto(TITLE);
   await closeTab(other);
+  // the closed tab's lock is let go: a page starting now is the one page
+  await expect.poll(() => page.evaluate(async () =>
+    (await navigator.locks.query()).held!.filter((l) => l.name === 'mbb-save-v1-page').length)).toBe(1);
   await page.reload();
   await continueBase(page);
   const simTime = await build(page);
+  await setHidden(page, true);
+  const left = await copy(page);
+  expect(types(left.state ?? left.player)).toContain('solar');
+  await setHidden(page, false);
   await page.reload();
   expect((await continueBase(page)).simTime).toBeGreaterThanOrEqual(simTime - 1);
 });
@@ -192,4 +209,38 @@ test('giving up a base erases it, the copy too', async ({ page }) => {
   await expect(page.locator('#site-screen .site-card')).toHaveCount(3);
   await expect(page.locator('#btn-continue')).toHaveCount(0);
   expect(await copy(page)).toBeNull();
+});
+
+// Storage a browser refuses (site data blocked, or localStorage switched off)
+
+/** Save now, from the menu; the menu's note */
+async function saveNow(page: Page) {
+  await page.keyboard.press('Escape');
+  await page.locator('#menu [data-act="save"]').click();
+  return page.locator('#menu-note');
+}
+
+test('a computer whose localStorage cannot be read still saves to the database', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { configurable: true, get: () => null }));
+  await land(page);
+  await expect.poll(() => stored(page)).not.toBeNull();   // the landing save
+  const simTime = await build(page);
+  await expect(await saveNow(page)).toContainText('Saved');
+  await page.reload();
+  const s = await continueBase(page);
+  expect(types(s)).toContain('solar');
+  expect(s.simTime).toBeGreaterThanOrEqual(simTime - 1);
+});
+
+test('with all storage blocked, Save now still finishes', async ({ page }) => {
+  // nothing can be stored here, and the menu does not say so (it never has): this only holds that it does not hang
+  await page.addInitScript(() => {
+    const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
+    Object.defineProperty(window, 'localStorage', { configurable: true, get: blocked });
+    IDBFactory.prototype.open = blocked;
+  });
+  await land(page);
+  const note = await saveNow(page);
+  await expect(note).not.toBeEmpty();
+  await expect(note).not.toHaveText('Saving…');
 });

@@ -107,7 +107,11 @@ export async function saveGame(blob: SaveFile, sync = false, dropCopy = false): 
   if (sync) {
     try { localStorage.setItem(SYNC_KEY, JSON.stringify(blob)); } catch { /* quota: the database copy only */ }
   }
-  const older = dropCopy ? localStorage.getItem(SYNC_KEY) : null;
+  let older: string | null = null;
+  if (dropCopy) {
+    // a browser may refuse localStorage and still have the database: reading it must not stop the save
+    try { older = localStorage.getItem(SYNC_KEY); } catch { /* no copy to retire */ }
+  }
   try {
     await set(KEY, JSON.parse(JSON.stringify(blob)));
     if (older !== null && localStorage.getItem(SYNC_KEY) === older) localStorage.removeItem(SYNC_KEY);
