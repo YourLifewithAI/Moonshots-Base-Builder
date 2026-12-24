@@ -58,6 +58,7 @@ h1{font-size:28px;margin:14px 0 2px}
 .box{background:var(--panel);border:1px solid var(--line);padding:12px 16px}
 .box h2{font-size:14px;margin:0 0 6px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);border:0;padding:0}
 .said{margin:0;padding-left:18px;font-size:13.5px;line-height:1.34}.said li{margin:0 0 4px}
+.cnote{margin:0 0 8px;font-size:14px}
 ol.choices{margin:0;padding-left:20px;font-size:14px;line-height:1.36}
 ol.choices li{margin:0 0 7px}ol.choices .p{color:var(--blue)}ol.choices a{color:var(--dim)}
 section{padding-top:26px;scroll-margin-top:48px}
@@ -105,7 +106,7 @@ const doc = `<!DOCTYPE html>
 <p class="status">${rich(page.status)}</p>
 <div class="top">
 <div class="box"><h2>The short answers</h2><ul class="said">${page.said.map((s) => `<li>${rich(s)}</li>`).join('')}</ul></div>
-<div class="box"><h2>What I need from you now</h2><ol class="choices">${page.choices.map((c) => `<li><b>${rich(c.q)}</b> <span class="p">My pick: ${rich(c.pick)}</span> <a href="#${c.at}">more</a></li>`).join('')}</ol></div>
+<div class="box"><h2>What I need from you now</h2>${page.choicesNote ? `<p class="cnote">${rich(page.choicesNote)}</p>` : ''}<ol class="choices">${page.choices.map((c) => `<li><b>${rich(c.q)}</b> <span class="p">${c.done ? `Decided: ${rich(c.done)}` : `My pick: ${rich(c.pick)}`}</span> <a href="#${c.at}">more</a></li>`).join('')}</ol></div>
 </div>
 ${page.sections.map(section).join('\n')}
 <footer>${rich(page.footer)}</footer>
@@ -118,7 +119,7 @@ ${page.sections.map(section).join('\n')}
 const text = [
   `# ${page.title}`, page.status,
   '## The short answers', page.said.map((s) => `- ${s}`).join('\n'),
-  '## What I need from you now', page.choices.map((c, i) => `${i + 1}. **${c.q}** My pick: ${c.pick}`).join('\n'),
+  '## What I need from you now', ...(page.choicesNote ? [page.choicesNote] : []), page.choices.map((c, i) => `${i + 1}. **${c.q}** ${c.done ? `Decided: ${c.done}` : `My pick: ${c.pick}`}`).join('\n'),
   ...page.sections.flatMap((s, i) => [`## ${i + 1} · ${s.title}`, ...s.blocks.map((b) => md[b.type](b))]),
   page.footer,
 ].join('\n\n') + '\n';

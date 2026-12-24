@@ -21,6 +21,8 @@ The words are in content2.mjs; `node webp2.mjs` then `node build2.mjs` make the 
 `node pageshot.mjs ../round-2.html shots/page` screenshots it. The other `r2-*` scripts draw one
 picture each (their first lines say how); some expect the unchanged game served on port 5312.
 `bench.mjs` and `bench/` are the speed test.
+`r2-oxygen.mjs` measures the south pole's oxygen and writes `r2-oxygen.txt`. `r2-timing-runs.txt` is
+where each scripted run behind the timing figures ended.
 
 ## Look around (`look-viewer/`)
 

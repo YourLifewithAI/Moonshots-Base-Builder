@@ -1,0 +1,47 @@
+Scripted player on the real game code (timing.mjs), one run per line. Each run stops at the first launch,
+when the crew die, or at 241.5 minutes of game time. Minutes are at normal speed. The raw logs are not kept in the repo.
+
+== as it is (19 runs)
+mare:robotic:reasonable#42: first launch at 208.2
+mare:robotic:reasonable#7: no launch by 241.5
+mare:robotic:reasonable#1234: no launch by 241.5
+lavatube:robotic:reasonable#42: first launch at 230.2
+lavatube:robotic:reasonable#7: no launch by 241.5
+lavatube:robotic:reasonable#1234: first launch at 223.0
+southpole:human:reasonable#42: first launch at 227.2
+southpole:human:reasonable#7: crew dead at 66.9
+southpole:human:reasonable#1234: crew dead at 93.3
+southpole:robotic:reasonable#42: no launch by 241.5
+southpole:robotic:reasonable#7: no launch by 241.5
+southpole:robotic:reasonable#1234: no launch by 241.5
+mare:human:reasonable#42: crew dead at 72.2
+mare:human:reasonable#7: crew dead at 85.1
+mare:human:reasonable#1234: first launch at 218.6
+mare:robotic:attentive#42: first launch at 221.9
+lavatube:robotic:attentive#42: first launch at 228.6
+southpole:human:attentive#42: first launch at 216.8
+mare:robotic:reasonable:robots#42: no launch by 241.5
+
+== labs and data centres 1.5x (6 runs)
+mare:robotic:reasonable#42: first launch at 162.7
+mare:robotic:reasonable#1234: first launch at 183.6
+lavatube:robotic:reasonable#42: first launch at 195.2
+lavatube:robotic:reasonable#1234: first launch at 185.5
+southpole:human:reasonable#42: first launch at 202.2
+southpole:human:reasonable#1234: crew dead at 167.4
+
+== parts from landing (6 runs)
+mare:robotic:reasonable#42: first launch at 205.6
+mare:robotic:reasonable#1234: first launch at 213.9
+lavatube:robotic:reasonable#42: first launch at 223.9
+lavatube:robotic:reasonable#1234: first launch at 222.5
+southpole:human:reasonable#42: no launch by 241.5
+southpole:human:reasonable#1234: crew dead at 169.6
+
+== both (6 runs)
+mare:robotic:reasonable#42: first launch at 159.9
+mare:robotic:reasonable#1234: first launch at 161.8
+lavatube:robotic:reasonable#42: first launch at 171.2
+lavatube:robotic:reasonable#1234: first launch at 175.6
+southpole:human:reasonable#42: first launch at 194.6
+southpole:human:reasonable#1234: first launch at 205.2

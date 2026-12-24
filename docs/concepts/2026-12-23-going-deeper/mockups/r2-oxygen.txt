@@ -1,0 +1,15 @@
+South pole, crewed start, game code at 1f81d44. Times are minutes at normal speed; "need" is what the crew breathe.
+Food, water and power are topped up, so only oxygen can run short. Share of need is measured from minute 3 to minute 20.
+setup | seed | made, % of need | tank first empty at | crew at minute 40
+one smelter, its 1 digger (the start) (diggers: 1) | 42 | 53% (tank starts at 120) | 28.6 min | 3 of 7
+one smelter, its 1 digger (the start) (diggers: 1) | 7 | 50% (tank starts at 120) | 26.9 min | 2 of 7
+one smelter, its 1 digger (the start) (diggers: 1) | 1234 | 41% (tank starts at 120) | 23.5 min | 3 of 7
+one smelter, 2 diggers (diggers: 2) | 42 | 86% (tank starts at 120) | not in 40 min | 7 of 7
+one smelter, 2 diggers (diggers: 2) | 7 | 84% (tank starts at 120) | not in 40 min | 7 of 7
+one smelter, 2 diggers (diggers: 2) | 1234 | 68% (tank starts at 120) | not in 40 min | 7 of 7
+one smelter, 1 digger, Molten Regolith Electrolysis (diggers: 1) | 42 | 153% (tank starts at 120) | not in 40 min | 7 of 7
+one smelter, 1 digger, Molten Regolith Electrolysis (diggers: 1) | 7 | 144% (tank starts at 120) | not in 40 min | 7 of 7
+one smelter, 1 digger, Molten Regolith Electrolysis (diggers: 1) | 1234 | 119% (tank starts at 120) | not in 40 min | 7 of 7
+two smelters, 1 digger each (diggers: 2) | 42 | 105% (tank starts at 120) | not in 40 min | 7 of 7
+two smelters, 1 digger each (diggers: 2) | 7 | 106% (tank starts at 120) | not in 40 min | 7 of 7
+two smelters, 1 digger each (diggers: 2) | 1234 | 64% (tank starts at 120) | 37.8 min | 5 of 7
