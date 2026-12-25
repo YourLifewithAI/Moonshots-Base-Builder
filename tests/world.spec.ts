@@ -81,6 +81,7 @@ test('rocks: pads and grading clear the ground, and a reload replays it', async 
   await page.evaluate(() => window.__game.save());
   await page.waitForTimeout(300);
   await page.goto(URL_DEBUG);
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await page.locator('#btn-continue').click();
   await page.waitForFunction(() => window.__game !== undefined && window.__game.getState() !== null);
   expect(await rocksIn(solarRect)).toBe(0);
@@ -186,6 +187,8 @@ test('an old save made on foot (player.mode walk) loads in the command view', as
     const req = indexedDB.open('keyval-store');
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
+      // (the copy written as the page went is newer than the save being rewritten, and would win at load)
+      localStorage.removeItem('mbb-save-v1-sync');
       const tx = req.result.transaction('keyval', 'readwrite');
       const store = tx.objectStore('keyval');
       const get = store.get('mbb-save-v1');
@@ -393,6 +396,7 @@ test('isometric camera: the preset (turn, tilt, zoom) is saved and survives a re
   await page.evaluate(() => window.__game.save());
   await page.waitForTimeout(300);
   await page.goto(URL_DEBUG);
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await page.locator('#btn-continue').click();
   await page.waitForFunction(() => window.__game !== undefined && window.__game.getState() !== null);
   c = await isoSettled(page);

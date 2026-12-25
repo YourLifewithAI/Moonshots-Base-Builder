@@ -211,8 +211,8 @@ clock at full speed):
    overlay reads fresh stats.
 6. **Sun** — `lighting.setSun(elev, azim, nightFactor)` from the day clock
    (the key light, the fill and the clear colour; docs/06 §3.2).
-7. **Autosave** — every 60 real seconds, plus on `visibilitychange` →
-   hidden.
+7. **Autosave** — every 60 real seconds, plus when a new base lands and on
+   `visibilitychange` → hidden (§9).
 
 ## 3. The economy tick (`core/economy.ts`)
 
@@ -381,9 +381,25 @@ SaveBlob = {
 }
 ```
 
-- Written by autosave (60 s), `visibilitychange` → hidden, the victory
-  Continue button, and the debug API. Serialized through
+- Written by autosave (60 s), a new base landing, `visibilitychange` → hidden,
+  the victory Continue button, and the debug API. Serialized through
   `JSON.parse(JSON.stringify(...))` to guarantee plain data.
+- `visibilitychange` → hidden also fires as a visible page is closed or
+  reloaded, where a database write need not land, so that save writes a
+  synchronous `localStorage` copy too (`mbb-save-v1-sync`); at load the newer
+  `savedAt` wins. A page already hidden gets no second event, so closing it
+  later writes nothing. Touch mode writes the copy on `pagehide` too.
+- On a computer the copy is written only by a page that has been the one page
+  of the game since it started (a shared Web Lock, and the last page's name in
+  `mbb-save-v1-page`), and only for a base that is in the slot (loaded from
+  it, or saved to it since it landed; a `?site=` start is not, until its first
+  autosave). A page back from the back/forward cache no longer counts. An
+  ordinary save that lands in the database removes the older copy, so a clock
+  set back cannot rank it the newer. With the game open twice, or without Web Locks, a page leaving
+  writes the database alone, as before; two open pages still save over each
+  other. A page that starts just as another is closing can still count the
+  closing one, and then writes no copy until it is reloaded. Touch mode does
+  not check.
 - Load checks `state.version === 1` and rejects anything else; within
   version 1, `fillStateDefaults` fills what older saves lack. The Builder's
   state is `state.auto` (`schema: 1`: rules by id with on / threshold / cap /

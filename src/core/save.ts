@@ -11,10 +11,41 @@ import type { GameState } from './state';
 import { moonFromState, type FactionId, type MoonState } from './moon';
 
 const KEY = 'mbb-save-v1';
-/** touch mode's synchronous copy, written as the page hides or goes away
- *  (iOS can kill a background tab before the database write lands); the
- *  newer of it and the database wins at load */
+/** the synchronous copy, written as the page hides or goes away (a page that
+ *  closes or reloads, or a background tab iOS kills, can be gone before the
+ *  database write lands); the newer of it and the database wins at load */
 const SYNC_KEY = 'mbb-save-v1-sync';
+/** the page of the game that started last, kept where a page that is going away
+ *  can read it without waiting; the lock every page holds has the same name */
+const PAGE_KEY = 'mbb-save-v1-page';
+const PAGE = Math.random().toString(36).slice(2);
+/** no other page of the game was open when this one started */
+let startedAlone = false;
+
+/** Make this page known to the others (once, at boot). It holds a lock for as
+ *  long as it lives, which the browser lets go of however the page ends. Where
+ *  there is no Web Locks API it never counts as the only one. */
+export function announcePage(): void {
+  // a page brought back from the back/forward cache has been away: it can no longer say it is the only one, and the
+  // others must hear of it
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    startedAlone = false;
+    try { localStorage.setItem(PAGE_KEY, PAGE); } catch { /* no storage */ }
+  });
+  navigator.locks?.request(PAGE_KEY, { mode: 'shared' }, async () => {
+    // (lock, then name, then look: of two pages starting together, the one whose name stays sees the other's lock)
+    localStorage.setItem(PAGE_KEY, PAGE);
+    const { held = [] } = await navigator.locks.query();
+    startedAlone = held.filter((l) => l.name === PAGE_KEY).length === 1;
+    await new Promise<never>(() => {});
+  }).catch(() => { /* no storage, no lock: never the only one */ });
+}
+
+/** this page has been the only one of the game since it started */
+export function onlyPage(): boolean {
+  try { return startedAlone && localStorage.getItem(PAGE_KEY) === PAGE; } catch { return false; }
+}
 
 export interface SaveBlob {
   state: GameState;
@@ -70,12 +101,20 @@ export function stripForRivalSave(state: GameState): GameState {
   return s;
 }
 
-export async function saveGame(blob: SaveFile, sync = false): Promise<void> {
+/** `dropCopy`: once the database holds this save, remove the copy that was there when it began. That copy is the older
+ *  game whatever its time stamp says (a computer clock set back would rank it the newer). */
+export async function saveGame(blob: SaveFile, sync = false, dropCopy = false): Promise<void> {
   if (sync) {
     try { localStorage.setItem(SYNC_KEY, JSON.stringify(blob)); } catch { /* quota: the database copy only */ }
   }
+  let older: string | null = null;
+  if (dropCopy) {
+    // a browser may refuse localStorage and still have the database: reading it must not stop the save
+    try { older = localStorage.getItem(SYNC_KEY); } catch { /* no copy to retire */ }
+  }
   try {
     await set(KEY, JSON.parse(JSON.stringify(blob)));
+    if (older !== null && localStorage.getItem(SYNC_KEY) === older) localStorage.removeItem(SYNC_KEY);
   } catch {
     try { localStorage.setItem(KEY, JSON.stringify(blob)); } catch { /* storage unavailable */ }
   }

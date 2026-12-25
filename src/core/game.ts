@@ -66,7 +66,7 @@ import { leanFrom } from '../buildings/look';
 import { materials } from '../world/materials';
 import { IsoCam, commandKey } from '../player/isoCam';
 import { TouchControls, type TouchHost } from '../player/touch';
-import { saveGame, loadSave, clearSave, asV2, isV2, stripForRivalSave, type SaveFile } from './save';
+import { saveGame, loadSave, clearSave, announcePage, onlyPage, asV2, isV2, stripForRivalSave, type SaveFile } from './save';
 import { bindMoon, createMoon, scheduleLandings, dueLandings, pushFeed, feedSince, dispatchFeed, raceStep, type MoonState } from './moon';
 import { RivalProgram, rivalInfos } from './rival';
 import { raceView } from './raceView';
@@ -177,6 +177,8 @@ export class Game {
   private playing = false;
   private econAcc = 0;
   private autosaveAcc = 0;
+  /** the base being played is the one in the save slot: loaded from it, or saved to it since it landed */
+  private inSlot = false;
   private mouse = new THREE.Vector2();      // NDC
   private mousePx = { x: 0, y: 0 };
   private downPos = { x: 0, y: 0 };
@@ -247,6 +249,7 @@ export class Game {
     // holds from the very first frame
     if (opts.safe) this.enableSafeMode(false, false);
     requestAnimationFrame((t) => this.frame(t));
+    announcePage();
     void loadSave().then((file) => this.publishSaveSlot(file));
   }
 
@@ -285,6 +288,7 @@ export class Game {
 
   /** The Moon and the schedule of a new game (a faction's: the landings planned, the clock at the first landing); null for a solo game. */
   private beginNew(siteId: SiteId, faction?: FactionId): { moon: MoonState; until: number } | null {
+    this.inSlot = false;
     const moon = createMoon(this.opts.seed, { player: faction ?? null, siteId });
     this.moon = moon;
     this.rivals = [];
@@ -646,8 +650,9 @@ export class Game {
     window.addEventListener('blur', () => {
       this.buildCam.clearKeys();
     });
+    // going behind another tab, closing or reloading saves at once (`doSave`)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.playing) void this.doSave(!!this.opts.touch);
+      if (document.hidden && this.playing) void this.doSave(true);
     });
     // a victory or defeat overlay takes the screen: nothing half-placed underneath
     const overlayShown = (up: boolean) => { if (up && this.playing) this.cancelPlacement(); };
@@ -2249,18 +2254,22 @@ export class Game {
     };
   }
 
-  /** `sync` (touch mode, the page going away): a synchronous copy too, which
-   *  outlives a tab the OS kills before the database write lands. */
-  async doSave(sync = false) {
+  /** `leaving` (the page going behind another tab, closing or reloading): a synchronous copy too, which outlives a page
+   *  gone before the database write lands. Touch mode always writes it. A computer writes it only from the one page of
+   *  the game (`onlyPage`), and only of the base that is in the slot: with two pages open each plays its own game, and a
+   *  copy from the one left behind would outrank the other's saves. */
+  async doSave(leaving = false) {
     // a lost base is written once, at the moment of loss, and never again
     if (!this.playing || missionLost(this.state)) return;
-    await saveGame(this.saveBlob(), sync);
+    if (!leaving) this.inSlot = true;
+    // (a computer's ordinary save retires the copy an earlier leaving wrote; touch mode keeps its copies as before)
+    await saveGame(this.saveBlob(), leaving && (!!this.opts.touch || (this.inSlot && onlyPage())), !leaving && !this.opts.touch);
     $hasSave.set(true);
   }
 
   private async recordLoss() {
     const blob = this.saveBlob();
-    await saveGame(blob);
+    await saveGame(blob, false, !this.opts.touch);
     this.publishSaveSlot(blob);
   }
 
@@ -2280,6 +2289,7 @@ export class Game {
     const st = file === null ? null : isV2(file) ? file.player : file.state;
     if (!file || !st || missionLost(st)) { this.publishSaveSlot(file); return false; }
     this.loadFrom(file);
+    this.inSlot = true;
     return true;
   }
 
@@ -2304,6 +2314,7 @@ export class Game {
     } else {
       this.startNew(siteId, expedition, faction); // (a short pre-roll, a second or so, needs no frames of its own)
     }
+    void this.doSave(); // in the slot from the moment it lands (the first autosave is a minute off)
   }
 
   /** The rival Moon-seconds a start plays before the player lands (each earlier landing steps its program up to it). */

@@ -400,6 +400,7 @@ test('the log lists every family, newest first, with glyphs; the weather panel i
   await g(page, 'save');
   await page.waitForTimeout(300);
   await page.goto(`${BASE}&tips`);
+  await page.evaluate(() => localStorage.removeItem('mbb-save-v1-sync')); // read the save made above, not the one made on leaving
   await page.locator('#btn-continue').click();
   await page.waitForFunction(() => window.__game !== undefined && window.__game.getState() !== null);
   const after = ((await g(page, 'getState')).log as any[]).map((e) => `${e.family ?? '-'}|${e.text}`);
